@@ -35,7 +35,7 @@ The hard rules summarized at the end of this doc are codified in [CLAUDE.md "Per
 
 EF Core is our **default data-access tool** for every relational write and for most relational reads. Handlers take `DbContext` directly — there is no `I*Repository` wrapper interface (CLAUDE.md "Data access: DbContext directly"). `DbContext` IS the Unit of Work; `DbSet<T>` IS the Repository. The previous repository-wrapper pattern was removed in the simplicity refactor (and the CatalogService variant in the VSA-collapse refactor that followed); the only thing the wrapper was buying us was the ability to mock handlers in unit tests, and that was replaced with integration tests against Testcontainers.
 
-**Version pin:** EF Core 10.0.2, declared centrally in [Directory.Packages.props](../Directory.Packages.props). All projects reference packages **without versions** thanks to Central Package Management.
+**Version pin:** EF Core 10, with the exact version declared centrally in [Directory.Packages.props](../Directory.Packages.props). All projects reference packages **without versions** thanks to Central Package Management.
 
 **What EF Core handles:**
 - All persistence for the four DB-owning services (Catalog, Order, Payment, Shipping)
@@ -77,11 +77,11 @@ A production decision would also weigh licensing cost (Postgres free, SQL Server
 
 ```xml
 <!-- Directory.Packages.props -->
-<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.2" />
-<PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.2" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
 <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
-<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.2" />
-<PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.2" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
 ```
 
 ---

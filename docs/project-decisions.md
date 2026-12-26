@@ -986,7 +986,7 @@ Every project references packages **without versions**. Versions live in [Direct
 
 ```xml
 <!-- Directory.Packages.props -->
-<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.2" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
 <PackageVersion Include="WolverineFx" Version="6.8.0" />
 ```
 
@@ -1051,9 +1051,9 @@ The full inventory of significant non-Microsoft libraries, what they do, why we 
 | **WolverineFx** | 6.8.0 | In-process CQRS dispatch + distributed async messaging + transactional outbox | Covers what **MediatR** (in-process CQRS — commercial since 2024) and **MassTransit** (distributed messaging — commercial in v9, GA Q1 2026) together do, in one MIT-licensed framework. The combined library + license story is the load-bearing reason |
 | **WolverineFx.RabbitMQ** | 6.8.0 | Wolverine transport for RabbitMQ | Broker in every environment (local/CI/Hetzner); swappable for another Wolverine transport if a cloud-managed target lands |
 | **WolverineFx.SqlServer / .Postgresql** | 6.8.0 | Wolverine outbox persistence | Same DB as the service, same transaction as the entity write |
-| **Microsoft.EntityFrameworkCore** | 10.0.2 | ORM | Standard .NET ORM. See [ef-core.md](ef-core.md) for the full decision |
+| **Microsoft.EntityFrameworkCore** | 10.0.16 | ORM | Standard .NET ORM. See [ef-core.md](ef-core.md) for the full decision |
 | **Npgsql.EntityFrameworkCore.PostgreSQL** | 10.0.0 | Postgres EF provider | Only viable Postgres provider for EF Core |
-| **Microsoft.EntityFrameworkCore.SqlServer** | 10.0.2 | SQL Server EF provider | Microsoft's first-party SQL Server provider |
+| **Microsoft.EntityFrameworkCore.SqlServer** | 10.0.16 | SQL Server EF provider | Microsoft's first-party SQL Server provider |
 | **Dapper** | 2.1.72 | Sanctioned escape hatch from EF for raw SQL | Plumbing only; no current query uses it. See [ef-core.md §19](ef-core.md#19-dapper-escape-hatch) |
 | **Microsoft.Extensions.Caching.Hybrid** | 10.5.0 | L1+L2 caching with stampede protection | vs hand-rolled L1/L2 — see §16 |
 | **Microsoft.Extensions.Caching.StackExchangeRedis** | 10.0.2 | Redis L2 backend for HybridCache | Standard ASP.NET Core Redis integration |
@@ -1081,7 +1081,7 @@ The full inventory of significant non-Microsoft libraries, what they do, why we 
 | **SonarAnalyzer.CSharp** | 10.16.0.128591 | Static analysis | Cognitive complexity, dead code, security patterns |
 | **Roslynator.Analyzers** | 4.14.1 | Static analysis | Style + perf micro-optimizations |
 | **Microsoft.CodeAnalysis.BannedApiAnalyzers** | 3.3.4 | Build-time bans for `Task.WaitAll` etc. | Combined with `BannedSymbols.txt` |
-| **Aspire.Hosting.* / Aspire.AppHost.Sdk** | 13.3.0 | Local-dev orchestration (Aspire) | The .NET orchestrator for local microservices dev |
+| **Aspire.Hosting.* / Aspire.AppHost.Sdk** | 13.6.5 | Local-dev orchestration (Aspire) | The .NET orchestrator for local microservices dev |
 | **Asp.Versioning.* / JasperFx.Resources** | 10.0.0 / (latest) | Versioning + Wolverine resource setup | Required infrastructure |
 
 ---

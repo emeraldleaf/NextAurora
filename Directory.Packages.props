@@ -7,17 +7,17 @@
     <!-- Aspire Hosting: must match the SDK in NextAurora.AppHost.csproj exactly (or SDK ≥ packages),
          including minor. Major mismatch surfaces at startup as TypeLoadException; minor mismatch
          surfaces as DCP rejecting startup. Bump SDK and packages together. See CLAUDE.md. -->
-    <!-- Direct pin of a transitive dep: StreamJsonRpc (via the Aspire AppHost SDK) pulls
-         MessagePack 2.5.192, which has a known high-severity advisory (GHSA-hv8m-jj95-wg3x)
-         that fails restore under NuGetAudit + TreatWarningsAsErrors (NU1903). Referenced
-         directly in NextAurora.AppHost.csproj to force the patched version. Remove when
-         StreamJsonRpc ships with MessagePack >= 2.5.301. -->
-    <PackageVersion Include="MessagePack" Version="3.1.8" />
-    <PackageVersion Include="Aspire.Hosting.Azure.ApplicationInsights" Version="13.3.0" />
-    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.3.0" />
-    <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="13.3.0" />
-    <PackageVersion Include="Aspire.Hosting.Redis" Version="13.3.0" />
-    <PackageVersion Include="Aspire.Hosting.SqlServer" Version="13.3.0" />
+    <!-- Direct pin of a transitive dep: Aspire.Hosting 13.6.5 declares YamlDotNet 18.1.0, which has
+         a known high-severity advisory (GHSA-r5w3-c3gf-w53h, stack exhaustion on recursive nodes)
+         that fails restore under NuGetAudit + TreatWarningsAsErrors (NU1903). First patched version
+         is 18.1.2. Referenced directly in NextAurora.AppHost.csproj. Remove when Aspire.Hosting
+         declares YamlDotNet >= 18.1.2. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
+    <PackageVersion Include="Aspire.Hosting.Azure.ApplicationInsights" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.SqlServer" Version="13.6.5" />
 
     <!-- Web -->
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
@@ -25,7 +25,7 @@
          >= 2.0.0, which has a known high-severity advisory (GHSA-v5pm-xwqc-g5wc, circular schema
          references terminate parsing) that fails restore under NuGetAudit + TreatWarningsAsErrors
          (NU1903). First patched version is 2.7.5. Referenced directly in each csproj that pulls
-         Microsoft.AspNetCore.OpenApi (same mechanism as the MessagePack pin above — no
+         Microsoft.AspNetCore.OpenApi (same mechanism as the YamlDotNet pin above — no
          CentralPackageTransitivePinningEnabled in this repo). Remove when
          Microsoft.AspNetCore.OpenApi declares Microsoft.OpenApi >= 2.7.5. See CLAUDE.md. -->
     <PackageVersion Include="Microsoft.OpenApi" Version="2.7.5" />
@@ -47,12 +47,14 @@
     <PackageVersion Include="WolverineFx.SqlServer" Version="6.21.0" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="6.21.0" />
 
-    <!-- Entity Framework -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.10" />
+    <!-- Entity Framework. Don't lower below 10.0.16 without rechecking the audit: SqlServer 10.0.16
+         declares System.Security.Cryptography.Pkcs 10.0.13, the first 10.0.x version without
+         advisories GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7 (NU1902/NU1903 at restore). -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageVersion Include="Dapper" Version="2.1.79" />
 
@@ -78,7 +80,9 @@
     <PackageVersion Include="Grpc.AspNetCore" Version="2.80.0" />
     <PackageVersion Include="Grpc.Net.ClientFactory" Version="2.80.0" />
     <PackageVersion Include="Google.Protobuf" Version="3.29.3" />
-    <PackageVersion Include="Grpc.Tools" Version="2.82.0" />
+    <!-- Aspire.Hosting.* 13.6.5 needs >= 2.83.0 (NU1605 otherwise). 2.84.0 is the first version with
+         a native Apple Silicon protoc; older ones ship an Intel binary that needs Rosetta. -->
+    <PackageVersion Include="Grpc.Tools" Version="2.84.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.GrpcNetClient" Version="1.10.0-beta.1" />
 
     <!-- Validation -->
@@ -87,6 +91,14 @@
 
     <!-- Identity -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
+    <!-- Direct pin of a transitive dep: JwtBearer pulls Microsoft.IdentityModel.* 8.19.2, which
+         declares Microsoft.Bcl.Cryptography 10.0.2. Versions through 10.0.15 have a known
+         high-severity advisory (GHSA-jhxf-6qff-p2jg, denial of service) that fails restore under
+         NuGetAudit + TreatWarningsAsErrors (NU1903). Referenced directly in
+         NextAurora.ServiceDefaults.csproj so it flows to every service, and in
+         NextAurora.AppHost.csproj, where Aspire.Hosting.SqlServer 13.6.5 brings 10.0.14. Remove
+         each when its parent brings Microsoft.Bcl.Cryptography >= 10.0.16. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Keycloak.AuthServices.Aspire.Hosting" Version="0.3.0" />
 
     <!-- Code Analysis -->
