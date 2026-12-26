@@ -986,7 +986,7 @@ Every project references packages **without versions**. Versions live in [Direct
 
 ```xml
 <!-- Directory.Packages.props -->
-<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.2" />
+<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
 <PackageVersion Include="WolverineFx" Version="6.8.0" />
 ```
 

@@ -841,7 +841,7 @@ Tracked here for visibility — none are correctness or performance blockers.
 - **Production migration deploy step.** Tooling exists; deploy automation doesn't. `MigrateDatabaseAsync<T>()` runs in-process at startup, gated on `IsDevelopment()`. Production should run migrations as a separate pre-deploy step to avoid replica races. See [resolved: migration tooling](#resolved-migration-tooling-wired-up).
 - ~~**Read/write repository separation.**~~ **Done 2026-05-24.** Every read path now projects to a DTO in EF via a dedicated read method (VSA: sibling DTO methods on the existing repo interface; Clean: `IProductReadStore` in Application). See [docs/cqrs-data-access.md](cqrs-data-access.md) for the full pattern.
 - **Integration tests.** The outbox semantics, concurrency-retry behavior, and saga choreography aren't covered by unit tests (correctly — those are integration concerns). Architecture doc lists "Integration Tests" under "Not Yet Implemented." Once that pipeline exists, write tests that exercise the outbox under simulated bus failures and concurrency conflicts.
-- **EF tools version skew.** `dotnet ef` CLI is at 9.0.8 while the runtime targets EF 10.0.2 — emits a non-fatal advisory each time. Update the global tool when convenient: `dotnet tool update --global dotnet-ef`.
+- **EF tools version skew.** `dotnet ef` CLI is at 9.0.8 while the runtime targets EF Core 10 — emits a non-fatal advisory each time. Update the global tool when convenient: `dotnet tool update --global dotnet-ef`.
 
 ---
 
