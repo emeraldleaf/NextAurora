@@ -37,7 +37,9 @@ services:
       Kestrel__Endpoints__Http__Url: http://+:8080
       Kestrel__Endpoints__Grpc__Url: http://+:8081
       Kestrel__Endpoints__Grpc__Protocols: Http2
-      ConnectionStrings__catalog-db: Host=postgres;Database=catalog;Username=nextaurora;Password=${PG_PASSWORD}
+      # Postgres allows 100 connections in total, shared by Catalog, Shipping and Keycloak, and
+      # each pool defaults to 100. Cap every pool so one busy app can't lock out the others.
+      ConnectionStrings__catalog-db: Host=postgres;Database=catalog;Username=nextaurora;Password=${PG_PASSWORD};Maximum Pool Size=20
       ConnectionStrings__cache: redis:6379
     mem_limit: 512m
 
@@ -70,7 +72,8 @@ services:
     image: ghcr.io/emeraldleaf/nextaurora-shipping:latest
     environment:
       <<: *common-env
-      ConnectionStrings__shipping-db: Host=postgres;Database=shipping;Username=nextaurora;Password=${PG_PASSWORD}
+      # Capped like Catalog's. Shipping may open two pools: EF Core and the Wolverine message store.
+      ConnectionStrings__shipping-db: Host=postgres;Database=shipping;Username=nextaurora;Password=${PG_PASSWORD};Maximum Pool Size=20
     mem_limit: 448m
 
   notification:

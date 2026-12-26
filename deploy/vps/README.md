@@ -19,6 +19,11 @@ Source of truth for `/root/nextaurora/` on the shared Hetzner box (`ubuntu-8gb-h
 must exist before the services start (`sqlcmd ... CREATE DATABASE`), because Wolverine's
 envelope-store setup runs before EF's migrations create anything.
 
+**Postgres connections:** the server allows 100 in total, and Catalog, Shipping and Keycloak
+share them. Each pool is capped at 20 in the compose files. Shipping may open two pools, so the
+most they can use together is 80. Before adding another app or raising a cap, check the sum still
+fits under 100, with some left for `psql`.
+
 **Changing a file here = copy it to the box** (`scp deploy/vps/<file> nextaurora-vps:/root/nextaurora/…`)
 and `docker compose -f <file> up -d` (or `caddy reload` for the Caddy file). Image changes
 need no hands: merging to main publishes to GHCR and the timer rolls them.
