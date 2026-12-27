@@ -104,6 +104,12 @@ reviews:
         planner can't use is pure overhead. See CLAUDE.md "Non-sargable predicates
         defeat indexes — fix at write time, not at read time".
 
+        UNESCAPED LIKE WILDCARDS (Must-fix). User text placed inside a `Like` / `ILike`
+        pattern must have `\`, `%` and `_` escaped (backslash first), with the escape
+        character passed as the third argument. Otherwise a search for "%" or "_"
+        matches every row. Parameterization does not prevent this: the wildcard is
+        inside the parameter. Reference: CatalogService/Features/SearchProducts.cs.
+
         PARALLEL INDEPENDENT AWAITS (Should-consider on sequential awaits of independent
         I/O). When a handler makes N independent I/O calls (N gRPC requests to
         different services, N HTTP calls to different external APIs, N queries against

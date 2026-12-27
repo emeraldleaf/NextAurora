@@ -21,6 +21,8 @@ public record SearchProductsQuery(string Query, int Page = 1, int PageSize = 50)
 
 public class SearchProductsHandler(CatalogDbContext context)
 {
+    private const string LikeEscape = "\\";
+
     public async Task<IReadOnlyList<ProductDto>> HandleAsync(SearchProductsQuery request, CancellationToken cancellationToken)
     {
         // Guard against empty/whitespace queries — without this, `$"%{request.Query}%"` becomes
@@ -38,9 +40,18 @@ public class SearchProductsHandler(CatalogDbContext context)
         if (skipOffset > int.MaxValue)
             return [];
 
-        var pattern = $"%{request.Query}%";
+        // Escape LIKE's own special characters so they match as the text the buyer typed. Unescaped,
+        // a search for "%" or "_" is a wildcard that matches EVERY row — the same full-table dump
+        // the empty-query guard above prevents. The backslash goes first; escaping it last would
+        // double the backslashes added for the other two. (This is not SQL injection: the pattern
+        // is a parameter either way. It's the pattern language inside the parameter that leaks.)
+        var literal = request.Query
+            .Replace(LikeEscape, LikeEscape + LikeEscape, StringComparison.Ordinal)
+            .Replace("%", LikeEscape + "%", StringComparison.Ordinal)
+            .Replace("_", LikeEscape + "_", StringComparison.Ordinal);
+        var pattern = $"%{literal}%";
         return await context.Products.AsNoTracking()
-            .Where(p => EF.Functions.ILike(p.Name, pattern) || EF.Functions.ILike(p.Description, pattern))
+            .Where(p => EF.Functions.ILike(p.Name, pattern, LikeEscape) || EF.Functions.ILike(p.Description, pattern, LikeEscape))
             .OrderBy(p => p.Id)
             .Skip((int)skipOffset).Take(safePageSize)
             .Select(p => new ProductDto

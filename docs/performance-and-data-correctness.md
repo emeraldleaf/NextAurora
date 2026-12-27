@@ -161,6 +161,8 @@ A `Where(...)` that wraps the column in a function (`u.Email.ToLower() == x`, `o
 
 **Leading-wildcard substring search (`LIKE '%text%'`, `EF.Functions.ILike(p.Name, "%text%")`) isn't B-tree-indexable in any database** — escalate to Postgres `tsvector` full-text search or a dedicated search engine (Elasticsearch / OpenSearch / Meilisearch) when load justifies it. Reference: [`CatalogService/Features/SearchProducts.cs`](../CatalogService/Features/SearchProducts.cs) documents the leading-wildcard trade-off explicitly (intentional; full-text is the named next step if it becomes a bottleneck).
 
+**Escape user text before putting it in a `LIKE` pattern.** `%` and `_` are wildcards even inside a SQL parameter, so an unescaped search for `%` returns every row. Escape `\`, `%`, and `_` (backslash first) and pass the escape character as the third argument to `ILike`, as `SearchProducts.cs` does.
+
 **Deeper principle:** indexes carry a write cost — every insert/update touches every index on the table — so an index the planner can't use is pure overhead, not free defense-in-depth. Adding more indexes isn't a universal speed-up; treat the index list like an interface — each one earns its keep against a real query.
 
 ### Parallelize independent awaits with `Task.WhenAll`
