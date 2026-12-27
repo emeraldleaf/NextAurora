@@ -215,6 +215,36 @@ public sealed class ProductReadProjectionTests(CatalogApiFactory factory) : ICla
         match.Price.Should().Be(25m);
     }
 
+    [Theory]
+    [InlineData("%")]
+    [InlineData("_")]
+    [InlineData("\\")]
+    [InlineData("100%_cotton")]
+    public async Task SearchProducts_treats_LIKE_wildcards_as_literal_characters(string query)
+    {
+        // ARRANGE — `%`, `_` and the escape character `\` all mean something to LIKE. If the
+        // handler passes them through unescaped, a search for "%" or "_" matches every product:
+        // the same full-catalog dump the empty-query guard exists to prevent. One seeded name
+        // contains all three characters; the other contains none of them.
+        var marker = Guid.NewGuid();
+        var (literalId, _) = await SeedProductAsync(name: $@"100%_cotton\linen-{marker}", price: 12m);
+        var (plainId, _) = await SeedProductAsync(name: $"PlainShirt-{marker}", price: 12m);
+
+        await using var scope = _factory.CreateDbScope();
+        var handler = scope.ServiceProvider.GetRequiredService<SearchProductsHandler>();
+
+        // ACT — Search for the special character (or text containing it) as a buyer would type it.
+        var results = await handler.HandleAsync(new SearchProductsQuery(query, Page: 1, PageSize: 100), CancellationToken.None);
+
+        // ASSERT — Two invariants:
+        //  1) The product whose name really contains the text is found, so escaping didn't
+        //     break legitimate searches such as "100%".
+        //  2) The product without it is NOT found, so the character acted as text, not as a
+        //     wildcard.
+        results.Should().Contain(p => p.Id == literalId);
+        results.Should().NotContain(p => p.Id == plainId);
+    }
+
     /// <summary>
     /// Seeds a category + product directly via a DbContext scope; returns the product id
     /// and the category name so tests can assert against the projection.
