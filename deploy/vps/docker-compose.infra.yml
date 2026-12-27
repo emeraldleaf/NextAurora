@@ -93,6 +93,8 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: nextaurora
       KC_DB_PASSWORD: ${PG_PASSWORD}
+      # Default is 100, which is all of Postgres. See the catalog-db note in docker-compose.services.yml.
+      KC_DB_POOL_MAX_SIZE: "20"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       # Behind Caddy (TLS terminated at the edge): plain HTTP inside, trust X-Forwarded-*.
