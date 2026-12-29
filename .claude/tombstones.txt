@@ -72,3 +72,14 @@ ishipmentrepository
 getbyorderidasync
 recipientresolver
 orderrepository\.
+
+[one-computer-paths]
+# A path to a folder in one person's home. Three hooks read their files from such a folder, so they
+# reported the state of an old copy, and did nothing for anybody else. A script finds the
+# repository from its own location, and a setting can start with ~.
+/users/[^/ ]+/(novacraft|dev|\.nuget)
+
+[hook-paths-from-the-current-folder]
+# Claude Code runs a hook in the current folder, so a relative script is not found after a `cd`,
+# and a hook that blocks something lets it pass. Start the command with "$CLAUDE_PROJECT_DIR".
+"command":[[:space:]]*"(\./)?\.claude/

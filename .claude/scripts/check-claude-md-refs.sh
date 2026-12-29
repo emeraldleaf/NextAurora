@@ -8,7 +8,7 @@
 
 set -uo pipefail
 
-REPO_ROOT="/Users/joshuadell/NovaCraft"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CANONICAL="$REPO_ROOT/CLAUDE.md"
 
 # Extract the file_path from the tool-call payload. Empty if jq fails or field missing.
