@@ -98,7 +98,7 @@
          NextAurora.ServiceDefaults.csproj so it flows to every service, and in
          NextAurora.AppHost.csproj, where Aspire.Hosting.SqlServer 13.6.5 brings 10.0.14. Remove
          each when its parent brings Microsoft.Bcl.Cryptography >= 10.0.16. -->
-    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="Keycloak.AuthServices.Aspire.Hosting" Version="0.3.0" />
 
     <!-- Code Analysis -->
