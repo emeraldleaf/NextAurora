@@ -340,13 +340,12 @@ suggestions. Every PR-review pass checks for them.
 |---|---|
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Build + unit tests (with Codecov upload) + concurrency-audit grep + integration tests (with Codecov upload). NuGet cache. `concurrency: cancel-in-progress` on the workflow. |
 | [.github/workflows/codeql.yml](../.github/workflows/codeql.yml) | CodeQL SAST. `security-and-quality` query set. Weekly + on PR. |
-| [.github/dependabot.yml](../.github/dependabot.yml) | NuGet weekly (grouped per ecosystem), GitHub Actions monthly. |
+| [.github/dependabot.yml](../.github/dependabot.yml) | NuGet and GitHub Actions, both monthly and grouped; security updates come at any time. GitHub [pauses Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-updates-stopped) when nobody merges or closes its PRs for 90 days. |
 | [.github/workflows/gitleaks.yml](../.github/workflows/gitleaks.yml) | Secret scanning (gitleaks) on every push/PR to main, over full history. |
 | [.github/workflows/vulnerable-packages.yml](../.github/workflows/vulnerable-packages.yml) | Weekly `dotnet list package --vulnerable --include-transitive`; fails on any hit. |
 | [.github/workflows/publish-images.yml](../.github/workflows/publish-images.yml) | Builds + pushes the five service images and the storefront image to GHCR; the VPS deploy timer pulls them. |
 | [.github/workflows/uptime.yml](../.github/workflows/uptime.yml) | Every-30-minutes uptime check against the deployed demo. |
 | [.github/workflows/deploy-catalog-demo-fly.yml](../.github/workflows/deploy-catalog-demo-fly.yml) | Deploy CatalogService to Fly.io — legacy path; the demo now ships via publish-images.yml + the VPS deploy timer. |
-| [.github/workflows/deploy-catalog-demo.yml](../.github/workflows/deploy-catalog-demo.yml) | AWS App Runner alternative (scaffolded, not actively used). |
 
 ### PR-side configuration
 | File | Role |
@@ -506,9 +505,9 @@ write it yet.
 to immutable commit SHAs so a maintainer can't change what runs by
 re-tagging.
 
-**Pragmatic solution:** Stick with `@vN` tags + Dependabot Actions weekly
-updates as the layered defense (a tag move would be detected by Dependabot
-within ~24h). If higher assurance is needed, run
+**Pragmatic solution:** Stick with `@vN` tags and take new major versions from
+Dependabot's monthly PRs. That keeps the actions current; it does not notice a
+tag that was moved. If higher assurance is needed, run
 [pin-github-action](https://github.com/mheap/pin-github-action) once to
 SHA-pin everything in a single hardening PR — *all six actions* at once.
 Inconsistent pinning is the worst of both worlds.
@@ -600,6 +599,7 @@ for the curation rationale.)
 | **SonarQube** (self-hosted) | Self-hosting infrastructure overhead doesn't pay back at this project size. |
 | **Playwright E2E** | Browser-level E2E isn't wired up. Unit/component tests for the React SPA already run via Vitest + RTL + MSW in ci.yml's `frontend` job; a Playwright suite hasn't earned its keep yet. |
 | **MCP servers** | Canon in `CLAUDE.md` + paired `docs/*.md` + every-session auto-load + greppable surfaces already gives Claude Code persistent decision context. An MCP server adds an external tool layer on top of decisions that already live in the repo where the code does — convergence in the wrong direction. Tools live near the decisions, not vice versa. See [the 2026-06-07 Miro-MCP audit](../.claude/audits/INDEX.md) for the worked comparison (canon-in-repo vs Miro+MCP). |
+| **AWS App Runner deploy** | Scaffolded in May 2026 and never used. App Runner is closed to new customers, so the workflow and its setup guide were removed ([#67](https://github.com/emeraldleaf/NextAurora/issues/67)). |
 | **CI/CD pipeline generator skills** | Existing CI works; adding a generator is anti-pragmatic. |
 | **Differential-review skill** (trailofbits) | Direct overlap with architecture-reviewer agent + CodeRabbit. |
 | **Spec Kit `/specify` + `/plan` + `/tasks` flow** | Per-feature spec authoring would convert this project's compounding-rule speed advantage into ceremony. See "Loop comparison" — the rule-encoding loop is the dual, not a replacement. |
