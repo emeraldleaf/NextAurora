@@ -4,10 +4,9 @@
 >
 > **Architecture style:** Vertical Slice Architecture (single csproj). Folders: [`Endpoints/`](../../PaymentService/Endpoints), [`Features/`](../../PaymentService/Features), [`Domain/`](../../PaymentService/Domain), [`Infrastructure/`](../../PaymentService/Infrastructure). Composition root: [`Program.cs`](../../PaymentService/Program.cs).
 >
-> **Three flows to understand:**
+> **Two flows to understand:**
 > 1. **Saga consume + cascade** — `OrderPlacedEvent` → tiny translator → `ProcessPaymentCommand` → Acceptor persists `Pending` + publishes `PaymentProcessingRequested` → Gateway handler charges Stripe → publishes outcome event.
-> 2. **HTTP admin path** — same `ProcessPaymentCommand` reachable from `POST /api/v1/payments/process` for manual processing.
-> 3. **`PaymentRecoveryJob`** — periodic sweeper that catches Pending payments stuck past the stale threshold, wrapping the mark-failed + publish in Wolverine's non-handler outbox (`IDbContextOutbox`): `Enroll` → `PublishAsync` → `SaveChangesAndFlushMessagesAsync`, so the entity write + outbox envelope stay atomic outside the Wolverine pipeline.
+> 2. **`PaymentRecoveryJob`** — periodic sweeper that catches Pending payments stuck past the stale threshold, wrapping the mark-failed + publish in Wolverine's non-handler outbox (`IDbContextOutbox`): `Enroll` → `PublishAsync` → `SaveChangesAndFlushMessagesAsync`, so the entity write + outbox envelope stay atomic outside the Wolverine pipeline.
 
 ---
 
@@ -44,7 +43,7 @@ sequenceDiagram
 
     alt existing payment found — idempotency
         H-->>W1: existing.Id (early return)
-        Note over H: at-least-once delivery,<br/>DLQ replays, double admin POSTs —<br/>all no-op here.<br/>On a terminal row (Completed/Failed)<br/>the Acceptor defensively re-publishes<br/>the outcome event via IEventPublisher<br/>(RepublishTerminalEventAsync)
+        Note over H: at-least-once delivery and<br/>DLQ replays are a no-op here.<br/>On a terminal row (Completed/Failed)<br/>the Acceptor defensively re-publishes<br/>the outcome event via IEventPublisher<br/>(RepublishTerminalEventAsync)
     else no existing — accept
         H->>Agg: Payment.Create(orderId, buyerId,<br/>amount, currency, "Stripe")
         H->>Ctx: context.Payments.AddAsync(payment, ct)
@@ -78,7 +77,7 @@ sequenceDiagram
     end
 ```
 
-**Why two handlers (`OrderPlacedHandler` + `ProcessPaymentHandler`).** The event handler is a 2-line translator that converts an event into a command and returns it. Wolverine's "cascading messages" feature picks up the return value and runs its handler next — the same `ProcessPaymentHandler` reached from the HTTP admin endpoint. One business rule, multiple entry points.
+**Why two handlers (`OrderPlacedHandler` + `ProcessPaymentHandler`).** The event handler is a 2-line translator that converts an event into a command and returns it. Wolverine's "cascading messages" feature picks up the return value and runs its handler next — `ProcessPaymentHandler`. The event belongs to OrderService and the command to this service, so a change to the event stops at the translator.
 
 **A crash between the handlers loses nothing.** Both hand-overs, `ProcessPaymentCommand` and `PaymentProcessingRequested`, wait in a local queue, and by then `OrderPlacedEvent` is already marked handled. `UseDurableLocalQueues()` in [Program.cs](../../PaymentService/Program.cs) stores them in the `wolverine` schema, so a restarted service finds the step and runs it. Running it twice is safe: one payment per order, and the gateway call carries an idempotency key.
 
@@ -88,33 +87,11 @@ sequenceDiagram
 
 ---
 
-## Flow 2 — HTTP `POST /api/v1/payments/process` (admin path)
-
-Same handler, same outcome — different entry point.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Admin
-    participant EP as PaymentEndpoints<br/>Endpoints/PaymentEndpoints.cs
-    participant Bus as IMessageBus
-    participant H as ProcessPaymentHandler<br/>Features/ProcessPayment.cs
-
-    Admin->>EP: POST /api/v1/payments/process<br/>{ OrderId, Amount, Currency }
-    Note over EP: BuyerId comes from the JWT<br/>NameIdentifier claim, never the body<br/>(mass-assignment guard)
-    EP->>Bus: bus.InvokeAsync<Guid>(command, ct)
-    Bus->>H: same Acceptor as Flow 1
-    Note over H: idempotency check + persist Pending +<br/>publish PaymentProcessingRequested<br/>(identical to Flow 1 — the gateway call<br/>happens later on the bus)
-    H-->>Bus: payment.Id
-    Bus-->>EP: payment.Id
-    EP-->>Admin: 202 Accepted + { Id }<br/>Location: /api/v1/payments/{id}
-```
-
-The admin endpoint matters because it's how an operator manually triggers a payment when the saga is unavailable (e.g. RabbitMQ outage). Same code path; same outbox guarantees.
+**No HTTP endpoint starts a payment.** There was one, for an operator: `POST /api/v1/payments/process`. Any signed-in buyer could call it, and it took the amount from the request body. Called with 0.01 for the buyer's own order before `OrderPlacedEvent` was handled, it created the payment; the event then found that payment by `OrderId`, and the order was marked Paid. Now the amount has one source, the order. [A test](../../tests/PaymentService.Tests.Integration/PaymentProcessingTests.cs) fails when this service, with the demo mode off, maps any endpoint for another method than GET or HEAD.
 
 ---
 
-## Flow 3 — `PaymentRecoveryJob` (BackgroundService sweeper)
+## Flow 2 — `PaymentRecoveryJob` (BackgroundService sweeper)
 
 A Pending payment stuck past the stale threshold (default ~5 min — see [PaymentRecoveryOptions](../../PaymentService/Infrastructure/PaymentRecoveryOptions.cs)) is what you get when the gateway call hangs and the process dies mid-transaction. After a restart Wolverine normally runs the stored `PaymentProcessingRequested` again and the payment completes. The sweeper is the backstop for payments that still don't move: `ProcessPaymentHandler`'s existence check would no-op on the half-written row, so sending the order through the saga again can't help.
 
@@ -168,7 +145,7 @@ sequenceDiagram
     end
 ```
 
-**The outbox-outside-handler trap.** Wolverine's `AutoApplyTransactions` policy wraps **handler chains** — anything dispatched through `IMessageBus.InvokeAsync`/`PublishAsync` into a handler gets the wrap automatically. That includes the admin path in Flow 2 (`POST /payments/process` → `bus.InvokeAsync<Guid>(command)` → `ProcessPaymentHandler`) — it's still inside the Wolverine pipeline, so the wrap applies. The trap is code that publishes events **without entering a handler at all**: `BackgroundService` sweep loops, cron jobs, or any future code path that does `bus.PublishAsync(@event)` outside an active Wolverine handler context. Outside a handler, a plain publish is not enlisted in any transaction, so the entity write and the envelope can come apart. The canonical safe wrap is Wolverine's **non-handler outbox**, `IDbContextOutbox` (inline in `PaymentRecoveryJob.RecoverOneAsync`, no longer behind a repository method):
+**The outbox-outside-handler trap.** Wolverine's `AutoApplyTransactions` policy wraps **handler chains** — anything dispatched through `IMessageBus.InvokeAsync`/`PublishAsync` into a handler gets the wrap automatically. That includes an HTTP endpoint that hands its work to a handler with `bus.InvokeAsync(command)`: it's inside the Wolverine pipeline, so the wrap applies. The trap is code that publishes events **without entering a handler at all**: `BackgroundService` sweep loops, cron jobs, or any future code path that does `bus.PublishAsync(@event)` outside an active Wolverine handler context. Outside a handler, a plain publish is not enlisted in any transaction, so the entity write and the envelope can come apart. The canonical safe wrap is Wolverine's **non-handler outbox**, `IDbContextOutbox` (inline in `PaymentRecoveryJob.RecoverOneAsync`, no longer behind a repository method):
 
 ```csharp
 outbox.Enroll(context);
@@ -217,7 +194,7 @@ stateDiagram-v2
 
 | Path | Purpose |
 |---|---|
-| [Endpoints/PaymentEndpoints.cs](../../PaymentService/Endpoints/PaymentEndpoints.cs) | HTTP admin path: `POST /api/v1/payments/process` |
+| [Endpoints/DemoEndpoints.cs](../../PaymentService/Endpoints/DemoEndpoints.cs) | Demo mode only: pause and resume the `payment-orders` listener |
 | [Features/OrderPlacedHandler.cs](../../PaymentService/Features/OrderPlacedHandler.cs) | Static event translator (Wolverine cascading message) |
 | [Features/ProcessPayment.cs](../../PaymentService/Features/ProcessPayment.cs) | Command + validator + two co-located handlers: `ProcessPaymentHandler` (Acceptor: idempotency, `Payment(Pending)`, internal `PaymentProcessingRequested`) and `PaymentProcessingRequestedHandler` (gateway call, state transition, outcome event) |
 | [Domain/Payment.cs](../../PaymentService/Domain/Payment.cs) | Aggregate root + state guards (throw on bad transition) |

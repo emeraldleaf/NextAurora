@@ -226,8 +226,8 @@ endpoint works from curl.
 - `GET /api/v1/products?page=&pageSize=` - List products (paginated)
 - `GET /api/v1/products/{id}` - Get product by ID
 - `GET /api/v1/products/search?query=&page=&pageSize=` - Search products (rate-limited, paginated)
-- 🔒 `POST /api/v1/products` - Create a product
-- 🔒 `PUT /api/v1/products/{id}` - Update a product
+- 🔒 `POST /api/v1/products` - Create a product (sellers only, under their own seller id)
+- 🔒 `PUT /api/v1/products/{id}` - Update a product (sellers only, their own products)
 
 ### Order Service (entire group 🔒)
 - 🔒 `POST /api/v1/orders` - Place an order (buyerId in command must match JWT `sub`)
@@ -235,7 +235,7 @@ endpoint works from curl.
 - 🔒 `GET /api/v1/orders/buyer/{buyerId}?page=&pageSize=` - Get orders by buyer (paginated; route buyerId must match JWT `sub`)
 
 ### Payment Service
-- 🔒 `POST /api/v1/payments/process` - Process a payment (rate-limited)
+No endpoint starts a payment. It starts when an order is placed, with the amount of that order.
 
 ### Shipping Service (entire group 🔒)
 - 🔒 `GET /api/v1/shipments/order/{orderId}` - Get shipment by order ID
@@ -378,8 +378,9 @@ The project enforces code quality standards from day one:
 JWT Bearer authentication is configured in `NextAurora.ServiceDefaults` and applied to every service. Identity is provided by **Keycloak**, which runs as an Aspire-managed container with the `nextaurora-realm` imported from `realms/nextaurora-realm.json`.
 
 - **JWT validation** — issuer, audience, lifetime, and signing all validated via `AddJwtBearer` (`Authentication:Authority`, or else `Keycloak:AuthServerUrl` + `Keycloak:Realm`, which Aspire sets).
-- **Claim mapping** — `preferred_username` is the name claim, `realm_access.roles` is the role claim.
-- **Endpoint protection** — `.RequireAuthorization()` on every state-changing endpoint and the buyer-scoped read endpoints (Catalog write endpoints, all of `/api/v1/orders`, `/api/v1/payments/process`, all of `/api/v1/shipments`). Public read endpoints (`GET /api/v1/products`) remain anonymous.
+- **Claim mapping** — `preferred_username` is the name claim. Keycloak's realm roles sit inside the `realm_access` claim, where .NET doesn't look; [KeycloakRoles.cs](NextAurora.ServiceDefaults/KeycloakRoles.cs) copies them into role claims.
+- **Seller role** — creating and changing products needs the realm role `seller`. Being signed in isn't enough: every buyer is.
+- **Endpoint protection** — `.RequireAuthorization()` on every state-changing endpoint and the buyer-scoped read endpoints (Catalog write endpoints, all of `/api/v1/orders`, all of `/api/v1/shipments`). Public read endpoints (`GET /api/v1/products`) remain anonymous.
 - **Buyer-scope enforcement** — endpoints that operate on a buyer's data (e.g. `GET /api/v1/orders/buyer/{buyerId}`, `POST /api/v1/orders`) verify the JWT `sub` claim matches the route/body buyer ID and return 403 otherwise.
 
 If Keycloak isn't configured (none of these keys), the service still starts, but there is no scheme that could answer 401: every `.RequireAuthorization()` endpoint throws, and `GlobalExceptionHandler` turns that into a 409.
@@ -390,7 +391,7 @@ If Keycloak isn't configured (none of these keys), the service still starts, but
 - **Domain Invariants** - All entities enforce business rules in factory methods (guard clauses for invalid state)
 - **Optimistic Concurrency** - `xmin` (Postgres) / `RowVersion` (SQL Server) tokens on every aggregate; `DbUpdateConcurrencyException` becomes 409 Conflict on the HTTP path and triggers Wolverine retry on the message path
 - **Transactional Outbox** - Wolverine outbox in Order, Payment, Shipping; entity writes and event publishes commit atomically
-- **Rate Limiting** - Fixed-window limiters on `/api/v1/products/search` (search) and `/api/v1/payments/process` (payments)
+- **Rate Limiting** - Fixed-window limiters on `/api/v1/products/search` and on the demo's buttons that pause and resume the payment listener
 - **Global Exception Handling** - ProblemDetails responses with trace IDs; internal details never leaked to clients
 - **Encapsulated Aggregates** - Collections exposed as `IReadOnlyList<T>` with private backing fields
 - **HTTPS Redirection** - Enforced in production environments

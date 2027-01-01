@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ServiceDiscovery;
+using NextAurora.ServiceDefaults;
 using NextAurora.ServiceDefaults.Messaging;
 using NextAurora.ServiceDefaults.Middleware;
 using OpenTelemetry;
@@ -274,7 +275,14 @@ public static class Extensions
                     // reasonable inter-server clock drift without a long replay window.
                     ClockSkew = TimeSpan.FromSeconds(30),
                     NameClaimType = "preferred_username",
-                    RoleClaimType = "realm_access.roles",
+                };
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = context =>
+                    {
+                        KeycloakRoles.AddRoleClaims(context.Principal, context.SecurityToken);
+                        return Task.CompletedTask;
+                    },
                 };
             });
 

@@ -279,7 +279,7 @@ When generating code for NextAurora, follow CLAUDE.md for:
 - **Static analyzer compliance** — Meziantou, SonarAnalyzer, Roslynator at error severity (notably MA0002: `Dictionary<string,T>` requires `StringComparer.Ordinal`)
 - **Performance Rules** — `AsNoTracking()` + projection on reads, no N+1, async + `CancellationToken` everywhere, pagination caps, bulk ops via `ExecuteUpdateAsync`, optimistic concurrency tokens, **Wolverine transactional outbox** semantics, `DbContext` thread-safety, structured logging templates, no logging in tight loops, brief DB connection holds, cache invalidation in the write path, immutable migrations, measure before optimizing. See CLAUDE.md.
 - **Observability & context propagation** — `CorrelationId`/`UserId`/`SessionId` flow via `CorrelationIdMiddleware` (HTTP) and `ContextPropagationMiddleware` (Wolverine). Never extract context manually inside handlers — the middleware handles it
-- **Authentication** — JWT Bearer + Keycloak realm wired in `NextAurora.ServiceDefaults`; selective `.RequireAuthorization()`; buyer-scope checks on order endpoints
+- **Authentication** — JWT Bearer + Keycloak realm wired in `NextAurora.ServiceDefaults`; selective `.RequireAuthorization()`; buyer-scope checks on order endpoints; the `seller` role on product writes
 - **Error handling** — `GlobalExceptionHandler` returns RFC 7807 ProblemDetails; never expose internal state, IDs, or stack traces to clients
 
 ### Deeper references (when CLAUDE.md isn't enough)

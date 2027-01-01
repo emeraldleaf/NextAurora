@@ -14,11 +14,10 @@ namespace PaymentService.Features;
 /// No <c>IMessageBus.InvokeAsync</c> call needed.
 /// </para>
 /// <para>
-/// <b>Why split event-handling from command-handling at all?</b> Because <c>ProcessPaymentCommand</c>
-/// is also reachable from the HTTP endpoint (admin/manual processing). Having one handler that
-/// owns the actual work and a thin event-translator on top means the same business logic runs
-/// regardless of how processing was triggered. Open/Closed: if a third trigger appears (e.g.
-/// scheduled retry job), it dispatches the same command and works with no changes here.
+/// <b>Why split event-handling from command-handling at all?</b> The event belongs to OrderService
+/// and the command to this service. This method is the only place that knows both, so a change to
+/// the event stops here. It is also the only source of the amount: it comes from the order, never
+/// from a request.
 /// </para>
 /// </summary>
 public static class OrderPlacedHandler

@@ -556,8 +556,8 @@ with required reviewers). Solves the automation gap without losing safety.
 
 ### Gap 9 — Distributed rate-limiting is per-instance only
 
-**What's missing:** `GET /api/v1/products/search` and
-`POST /api/v1/payments/process` use ASP.NET Core's in-memory
+**What's missing:** `GET /api/v1/products/search` and the demo's
+`POST /api/v1/demo/listener/pause` and `/resume` use ASP.NET Core's in-memory
 `AddFixedWindowLimiter`. Once any service runs 2+ instances, the effective
 rate is N× the limit.
 

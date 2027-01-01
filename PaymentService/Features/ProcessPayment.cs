@@ -10,25 +10,19 @@ namespace PaymentService.Features;
 
 /// <summary>
 /// "Process payment" vertical slice: split into an <b>Acceptor</b> + a <b>Gateway</b>
-/// handler so the slow part (Stripe call) runs on the message bus instead of inside the
-/// HTTP request or the OrderPlaced consumer.
+/// handler so the slow part (Stripe call) runs as a message of its own instead of inside the
+/// step that creates the payment.
 ///
 /// <para><b>Why split.</b> The Stripe call is sub-second in the happy path but seconds-to-30s
-/// on degraded gateway states. Doing it inline in <c>ProcessPaymentHandler</c> held the HTTP
-/// request open (and a Wolverine handler slot + DbContext + broker message lease on the
-/// saga path) for the entire duration. The 202 Accepted rule says: validate + persist
-/// intent + publish a Wolverine message + return; let a follow-up handler do the slow work.
+/// on degraded gateway states. Doing it inline in <c>ProcessPaymentHandler</c> held a Wolverine
+/// handler slot, a DbContext and the open transaction for the entire duration. So: validate +
+/// persist intent + publish a Wolverine message + return; a follow-up handler does the slow work.
 /// See CLAUDE.md "Performance Rules → Long-running work belongs on the message bus".</para>
 ///
-/// <para><b>Two entry points still converge on <see cref="ProcessPaymentCommand"/>:</b></para>
-/// <list type="bullet">
-///   <item>HTTP endpoint <c>POST /api/v1/payments/process</c> (admin/manual processing).</item>
-///   <item>The saga: <see cref="OrderPlacedHandler"/> returns a <see cref="ProcessPaymentCommand"/>
-///         as a Wolverine cascading message.</item>
-/// </list>
-/// Both hit <see cref="ProcessPaymentHandler"/> (the Acceptor) which now does only the fast,
-/// idempotent steps and publishes <see cref="PaymentProcessingRequested"/> for the gateway
-/// handler to consume.
+/// <para><b>One way in:</b> <see cref="OrderPlacedHandler"/> returns a
+/// <see cref="ProcessPaymentCommand"/> as a Wolverine cascading message.
+/// <see cref="ProcessPaymentHandler"/> (the Acceptor) does only the fast, idempotent steps and
+/// publishes <see cref="PaymentProcessingRequested"/> for the gateway handler to consume.</para>
 ///
 /// <para><b>Idempotency:</b> the Acceptor's first action is the same OrderId existence check
 /// as before — if a Payment row already exists for this order, return its ID. On terminal
@@ -60,19 +54,16 @@ namespace PaymentService.Features;
 /// </list></para>
 /// </summary>
 /// <summary>
-/// HTTP request body for <c>POST /api/v1/payments/process</c>. <b>Does not include BuyerId</b> —
-/// the endpoint reads the authenticated buyer from the JWT <c>NameIdentifier</c> claim and
-/// constructs the internal <see cref="ProcessPaymentCommand"/>. Trusting <c>BuyerId</c> from the
-/// request body would let any authenticated buyer mint payments attributed to other buyers
-/// (CWE-639 / mass-assignment). See CLAUDE.md "Security Requirements → Server-controlled fields
-/// are computed server-side."
-/// </summary>
-public record ProcessPaymentRequest(Guid OrderId, decimal Amount, string Currency);
-
-/// <summary>
-/// Internal command. <c>BuyerId</c> is set by the HTTP endpoint from the JWT claim, or by the
-/// saga (<see cref="OrderPlacedHandler"/>) from the trusted <c>OrderPlacedEvent</c> — never
-/// from a client-controlled HTTP body.
+/// Internal command, sent only by <see cref="OrderPlacedHandler"/> with the values of the
+/// <c>OrderPlacedEvent</c>.
+///
+/// <para>
+/// <b>Never fill it from an HTTP request.</b> An endpoint once did, and the amount came from the
+/// request body: a buyer could pay one cent before the order's event was handled. The existence check
+/// then finds that payment, and the order is marked Paid. Whoever needs to start a payment by hand
+/// must take the amount and the buyer from the order. See CLAUDE.md "Server-controlled fields are
+/// computed server-side".
+/// </para>
 /// </summary>
 public record ProcessPaymentCommand(Guid OrderId, decimal Amount, string Currency, Guid BuyerId);
 

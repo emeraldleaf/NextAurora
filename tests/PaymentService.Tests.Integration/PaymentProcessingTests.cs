@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -35,32 +37,36 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
     private readonly PaymentApiFactory _factory = factory;
 
     [Fact]
-    public async Task ProcessPayment_drives_Acceptor_to_Gateway_and_completes_with_event()
+    public async Task OrderPlacedEvent_creates_charges_and_completes_the_payment()
     {
-        // ARRANGE — A POST /api/v1/payments/process for a fresh order. The gateway stub returns
-        // success, so the Gateway handler should mark the Payment Completed and publish
-        // PaymentCompletedEvent. TrackActivity captures the whole local cascade the HTTP request
-        // kicks off: Acceptor persists Pending + publishes PaymentProcessingRequested → Gateway
-        // handler consumes it → charges (stub) → publishes PaymentCompletedEvent.
+        // ARRANGE — A fresh order. The gateway stub returns success. OrderPlacedEvent is the only
+        // way a payment starts, so the whole chain runs: OrderPlacedHandler returns the command →
+        // Acceptor persists Pending + publishes PaymentProcessingRequested → Gateway handler
+        // charges (stub) → publishes PaymentCompletedEvent.
         var orderId = Guid.NewGuid();
         StubGatewaySuccess(transactionId: "stripe_txn_ok");
-
-        var command = new ProcessPaymentCommand(orderId, Amount: 49.98m, Currency: "USD", BuyerId: TestAuthHandler.BuyerId);
-
         var host = _factory.Services.GetRequiredService<IHost>();
-        var client = _factory.CreateClient();
 
-        // ACT — POST through the real pipeline; wait until the cascaded messages settle.
+        // ACT — Publish the event; wait until the cascaded messages settle.
         var session = await host.TrackActivity()
             .Timeout(TimeSpan.FromSeconds(30))
-            .ExecuteAndWaitAsync(_ => client.PostAsJsonAsync("/api/v1/payments/process", command));
+            .PublishMessageAndWaitAsync(new OrderPlacedEvent
+            {
+                OrderId = orderId,
+                BuyerId = TestAuthHandler.BuyerId,
+                PlacedAt = DateTime.UtcNow,
+                TotalAmount = 49.98m,
+                Currency = "USD",
+                Lines = [],
+            });
 
-        // ASSERT — Two invariants:
+        // ASSERT — Three invariants:
         //  1) PaymentCompletedEvent traveled through Wolverine's pipeline — proof the Gateway
         //     handler ran and published inside its transaction (outbox-staged). We read the
         //     event so the DB assertion targets THIS test's payment.
         //  2) The Payment row reached Completed in SQL Server with the gateway's transaction id —
         //     the Acceptor→Gateway split persisted Pending then transitioned to Completed.
+        //  3) The amount and the buyer are the order's.
         var completed = session.Sent.SingleMessage<PaymentCompletedEvent>();
         completed.OrderId.Should().Be(orderId);
 
@@ -69,6 +75,8 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
         var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == orderId);
         payment.Status.Should().Be(PaymentStatus.Completed);
         payment.ExternalTransactionId.Should().Be("stripe_txn_ok");
+        payment.Amount.Should().Be(49.98m);
+        payment.BuyerId.Should().Be(TestAuthHandler.BuyerId);
     }
 
     [Fact]
@@ -83,14 +91,12 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
             .Returns(new PaymentGatewayResult(Success: false, TransactionId: "", ErrorMessage: "card_declined"));
 
         var command = new ProcessPaymentCommand(orderId, Amount: 10m, Currency: "USD", BuyerId: TestAuthHandler.BuyerId);
-
         var host = _factory.Services.GetRequiredService<IHost>();
-        var client = _factory.CreateClient();
 
         // ACT — Drive the cascade to settlement.
         var session = await host.TrackActivity()
             .Timeout(TimeSpan.FromSeconds(30))
-            .ExecuteAndWaitAsync(_ => client.PostAsJsonAsync("/api/v1/payments/process", command));
+            .PublishMessageAndWaitAsync(command);
 
         // ASSERT — PaymentFailedEvent published (not Completed), and the row is Failed in the DB.
         var failed = session.Sent.SingleMessage<PaymentFailedEvent>();
@@ -104,24 +110,22 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
     }
 
     [Fact]
-    public async Task ProcessPayment_is_idempotent_per_order_under_duplicate_requests()
+    public async Task ProcessPayment_is_idempotent_per_order_under_duplicate_messages()
     {
-        // ARRANGE — Two POSTs for the SAME order id (simulating a double-submit or saga
-        // redelivery that reaches the HTTP path). The Acceptor's OrderId existence check must
-        // ensure exactly one Payment row is ever created — the second request returns the
-        // existing payment and re-publishes its terminal event rather than charging again.
+        // ARRANGE — The same command twice for the SAME order id, as after a redelivery. The
+        // Acceptor's OrderId existence check must ensure exactly one Payment row is ever created:
+        // the second message finds the existing payment and re-publishes its terminal event
+        // rather than charging again.
         var orderId = Guid.NewGuid();
         StubGatewaySuccess(transactionId: "stripe_txn_idem");
         var command = new ProcessPaymentCommand(orderId, Amount: 25m, Currency: "USD", BuyerId: TestAuthHandler.BuyerId);
-
         var host = _factory.Services.GetRequiredService<IHost>();
-        var client = _factory.CreateClient();
 
-        // ACT — First request creates + completes the payment; second hits the idempotency guard.
+        // ACT — The first creates + completes the payment; the second hits the idempotency guard.
         await host.TrackActivity().Timeout(TimeSpan.FromSeconds(30))
-            .ExecuteAndWaitAsync(_ => client.PostAsJsonAsync("/api/v1/payments/process", command));
+            .PublishMessageAndWaitAsync(command);
         await host.TrackActivity().Timeout(TimeSpan.FromSeconds(30))
-            .ExecuteAndWaitAsync(_ => client.PostAsJsonAsync("/api/v1/payments/process", command));
+            .PublishMessageAndWaitAsync(command);
 
         // ASSERT — Exactly one Payment row for this order. Without the existence check (+ the
         // unique OrderId index backstop), the buyer would be charged twice.
@@ -290,57 +294,31 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
     }
 
     [Fact]
-    public async Task ProcessPayment_ignores_spoofed_BuyerId_in_request_body_and_uses_JWT_claim()
+    public async Task No_endpoint_can_start_a_payment()
     {
-        // ARRANGE — The IDOR vector CodeRabbit flagged: an authenticated buyer X submits a
-        // ProcessPaymentCommand with a spoofed BuyerId field set to some other buyer Y. Pre-fix,
-        // the endpoint trusted the body's BuyerId and the Payment row got attributed to Y.
-        // Post-fix, the endpoint binds a ProcessPaymentRequest (no BuyerId on the wire) and
-        // constructs the internal command with BuyerId sourced from the JWT NameIdentifier
-        // claim, so the spoofed field is silently ignored by deserialization.
-        //
-        // We submit JSON via an anonymous object so we can include a BuyerId field that
-        // ProcessPaymentRequest does not declare — System.Text.Json drops it during binding.
+        // ARRANGE — POST /payments/process used to take the amount from the request body. A signed-in
+        // buyer could pay one cent for their own order before the order's event was handled: the
+        // event then found that payment, and the order was marked Paid.
         var orderId = Guid.NewGuid();
-        var spoofedBuyer = Guid.NewGuid();
-        spoofedBuyer.Should().NotBe(TestAuthHandler.BuyerId, "the test only proves the right thing if the spoof differs from the authenticated buyer");
-        StubGatewaySuccess(transactionId: "stripe_txn_idor_test");
-
-        var spoofingBody = new
-        {
-            OrderId = orderId,
-            Amount = 12.34m,
-            Currency = "USD",
-            BuyerId = spoofedBuyer,
-        };
-
-        var host = _factory.Services.GetRequiredService<IHost>();
         var client = _factory.CreateClient();
 
-        // ACT — POST with the spoofed BuyerId in the JSON body. The endpoint binds
-        // ProcessPaymentRequest (no BuyerId), reads BuyerId from the JWT, and constructs the
-        // internal command with the authenticated buyer. TrackActivity waits for the Acceptor
-        // → Gateway cascade to settle.
-        await host.TrackActivity().Timeout(TimeSpan.FromSeconds(30))
-            .ExecuteAndWaitAsync(_ => client.PostAsJsonAsync("/api/v1/payments/process", spoofingBody));
+        // ACT — The same request, from a signed-in buyer.
+        var response = await client.PostAsJsonAsync("/api/v1/payments/process",
+            new { OrderId = orderId, Amount = 0.01m, Currency = "USD" });
 
-        // ASSERT — Two invariants, both load-bearing:
-        //  1) The Payment row's BuyerId equals TestAuthHandler.BuyerId (the authenticated buyer),
-        //     NOT spoofedBuyer. Pre-fix this assertion would fail because the body's BuyerId
-        //     would have been trusted. The whole point of the fix is to make the spoofed value
-        //     unreachable as the canonical BuyerId.
-        //  2) No Payment row exists attributed to spoofedBuyer for this OrderId. Defensive
-        //     redundancy — invariant (1) implies it, but stating it explicitly makes the
-        //     anti-attribution contract obvious to future readers and to a regression where the
-        //     handler might somehow construct a Payment with the wrong BuyerId.
+        // ASSERT — Two invariants:
+        //  1) The route is gone, and no payment was made.
+        //  2) Nothing else in this service writes over HTTP. An endpoint under a new name would
+        //     bring the same problem back; whoever adds one has to read this first.
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         await using var scope = _factory.CreateDbScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        (await db.Payments.AsNoTracking().AnyAsync(p => p.OrderId == orderId)).Should().BeFalse();
 
-        var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == orderId);
-        payment.BuyerId.Should().Be(TestAuthHandler.BuyerId, "BuyerId must come from the JWT claim, not the request body");
-
-        var spoofedExists = await db.Payments.AsNoTracking().AnyAsync(p => p.OrderId == orderId && p.BuyerId == spoofedBuyer);
-        spoofedExists.Should().BeFalse("no Payment row may be attributed to the spoofed BuyerId");
+        var writes = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Any(m => m is not ("GET" or "HEAD")) == true)
+            .Select(e => e.DisplayName);
+        writes.Should().BeEmpty("the amount of a payment comes from the order, never from a request");
     }
 
     private void StubGatewaySuccess(string transactionId) =>

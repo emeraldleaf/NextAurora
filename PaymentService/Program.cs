@@ -20,7 +20,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
-// Fixed-window limiter for the manual /payments/process endpoint: 10 requests / 10s.
+// Fixed-window limiter for the demo's pause and resume buttons (DemoEndpoints): 10 requests / 10s.
 // Counter is in-process (ASP.NET Core's built-in `AddFixedWindowLimiter`). Correct here
 // today — PaymentService is deployed single-replica (docker compose on the shared box,
 // one container per service). **If/when this service scales to 2+ replicas** for resilience, the
@@ -135,6 +135,7 @@ if (app.Environment.IsDevelopment() || isDemoMode)
 }
 
 app.UseRateLimiter();
-app.MapPaymentEndpoints();
+// No HTTP endpoint starts a payment, on purpose: the amount comes from OrderPlacedEvent and
+// nothing else. See ProcessPaymentCommand.
 app.MapDemoEndpoints(); // kill switch — mapped only when DemoMode=true (see DemoEndpoints)
 await app.RunAsync();

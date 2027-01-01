@@ -11,10 +11,8 @@ public class PaymentCompletedHandlerTests
     {
         // ARRANGE — ShippingService's saga entry point. Like PaymentService.OrderPlacedHandler,
         // this is a *Wolverine cascading message* — a static method that translates an event
-        // into the next command, returned for Wolverine to dispatch. The whole class exists
-        // for one reason: CreateShipmentCommand is reachable from two paths (saga + admin
-        // endpoint), so we keep one handler that owns the work and a thin event-translator
-        // on top. Open/Closed — a third trigger dispatches the same command unchanged.
+        // into the next command, returned for Wolverine to dispatch. It is the only place
+        // that knows both the event of PaymentService and the command of this service.
         var orderId = Guid.NewGuid();
         var buyerId = Guid.NewGuid();
         var @event = new PaymentCompletedEvent

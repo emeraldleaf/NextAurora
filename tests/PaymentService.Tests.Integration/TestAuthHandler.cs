@@ -10,8 +10,7 @@ namespace PaymentService.Tests.Integration;
 /// Always-succeeds authentication handler, registered as the default scheme by
 /// <see cref="PaymentApiFactory"/>. Real PaymentService auth is JWT Bearer against Keycloak;
 /// these tests exercise the Acceptor + Gateway handlers, the transactional outbox, and the
-/// <c>RowVersion</c> concurrency token — not the auth path. The endpoint just needs an
-/// authenticated principal to satisfy <c>.RequireAuthorization()</c>.
+/// <c>RowVersion</c> concurrency token — not the auth path.
 /// </summary>
 public sealed class TestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,

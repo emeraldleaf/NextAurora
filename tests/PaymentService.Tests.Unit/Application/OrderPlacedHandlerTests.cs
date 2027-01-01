@@ -11,10 +11,8 @@ public class OrderPlacedHandlerTests
     {
         // ARRANGE — Build an OrderPlacedEvent as it would arrive over RabbitMQ.
         // OrderPlacedHandler is a static "Wolverine cascading message" — it returns the
-        // next command, and Wolverine handles dispatch. The whole class exists for one
-        // reason: ProcessPaymentCommand is also reachable from the HTTP endpoint, so we
-        // keep one Handler that owns the work and a thin event-translator on top. That
-        // way both code paths (saga + manual admin POST) run identical business logic.
+        // next command, and Wolverine handles dispatch. It is the only place a payment's
+        // amount comes from, so the values must arrive unchanged.
         var orderId = Guid.NewGuid();
         var buyerId = Guid.NewGuid();
         var @event = new OrderPlacedEvent
