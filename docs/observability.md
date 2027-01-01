@@ -16,10 +16,10 @@ Every request or event in NextAurora now carries a **Correlation ID** that flows
 
 `CorrelationIdMiddleware` (registered globally in `ServiceDefaults`) runs on every HTTP request:
 
-1. Reads the `X-Correlation-Id` request header. If absent, generates one from the active W3C trace ID or a new GUID.
+1. Reads the `X-Correlation-Id` request header. If it is absent, or has characters that don't fit into a response header, generates one from the active W3C trace ID or a new GUID.
 2. Stores it in `Activity` baggage (`correlation.id`) so it is automatically carried through any downstream HTTP or gRPC calls via W3C TraceContext propagation.
 3. Opens an `ILogger` scope enriched with `CorrelationId`, so every log line written during that request automatically includes the value.
-4. Echoes the ID in the `X-Correlation-Id` response header so clients can record it.
+4. Echoes the ID in the `X-Correlation-Id` response header so clients can record it, also when the request fails. The error's log line carries the ID as well: `GlobalExceptionHandler` runs outside this scope, so it opens it again. Only an error that comes before this middleware, for instance while the token is checked, has neither.
 
 ### Propagation Through RabbitMQ
 

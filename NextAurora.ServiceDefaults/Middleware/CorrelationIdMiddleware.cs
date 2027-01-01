@@ -32,12 +32,18 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
     private const string CorrelationIdHeader = "X-Correlation-Id";
     private const string SessionIdHeader = "X-Session-Id";
 
+    /// <summary>Where <see cref="GlobalExceptionHandler"/> finds the IDs: it runs after this scope has ended.</summary>
+    internal static readonly object ScopeKey = new();
+
     public async Task InvokeAsync(HttpContext context)
     {
         // Prefer the caller-supplied ID so distributed traces can be joined across systems.
         // Fall back to the OpenTelemetry trace ID (present when Aspire/OTel is configured),
         // then to a freshly generated GUID.
-        var correlationId = context.Request.Headers[CorrelationIdHeader].FirstOrDefault()
+        // A caller's ID with other than printable ASCII characters is not used: .NET refuses them in the
+        // response header below, and the request would answer 500 after its work is done.
+        var callersId = context.Request.Headers[CorrelationIdHeader].FirstOrDefault();
+        var correlationId = (callersId is { Length: > 0 } && callersId.All(c => c is >= ' ' and <= '~') ? callersId : null)
             ?? Activity.Current?.TraceId.ToString()
             ?? Guid.NewGuid().ToString("N");
 
@@ -59,8 +65,14 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
         if (userId is not null) Activity.Current?.SetBaggage("user.id", userId);
         if (sessionId is not null) Activity.Current?.SetBaggage("session.id", sessionId);
 
-        // Echo the correlation ID back to the caller so they can quote it in support requests.
-        context.Response.Headers[CorrelationIdHeader] = correlationId;
+        // Echo the correlation ID back to the caller so they can quote it in support requests. Not right
+        // away but when the response starts: if the request fails, UseExceptionHandler clears the
+        // response before it writes the error, and a header set here would be gone.
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[CorrelationIdHeader] = correlationId;
+            return Task.CompletedTask;
+        });
 
         // BeginScope attaches key-value pairs to every log line written while the scope is open.
         // Because the scope wraps the entire downstream pipeline (via await next(context)),
@@ -73,6 +85,7 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
         };
         if (userId is not null) scopeState["UserId"] = userId;
         if (sessionId is not null) scopeState["SessionId"] = sessionId;
+        context.Items[ScopeKey] = scopeState;
 
         using (logger.BeginScope(scopeState))
         {
