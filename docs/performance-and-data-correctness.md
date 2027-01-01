@@ -197,7 +197,7 @@ If a write path would take more than ~1s (multi-step external API chain, aggrega
 
 **Why it matters:** the HTTP request holds a thread, a DB connection, and a concurrency-budget slot for the full duration of the handler — a small spike on a slow endpoint can starve the rest of the API. Response time and work duration are different things; the rule is to keep response time bounded.
 
-NextAurora already has the full machinery — Wolverine + Service Bus + outbox + saga handlers — so the rule is "use it when a handler would otherwise block." The current `POST /api/v1/orders` is the canonical reference: the handler validates + persists the `Order` + stages `OrderPlacedEvent` + returns `OrderId`, then PaymentService + ShippingService handle downstream work async via the saga. Note that `bus.InvokeAsync<Guid>` awaits the *Place Order handler* synchronously — what makes this the right shape isn't the response code, it's that the handler only does validate-persist-stage and stays sub-second; the minutes-scale work is downstream consumers of the staged event.
+NextAurora already has the full machinery — Wolverine + RabbitMQ + outbox + saga handlers — so the rule is "use it when a handler would otherwise block." The current `POST /api/v1/orders` is the canonical reference: the handler validates + persists the `Order` + stages `OrderPlacedEvent` + returns `OrderId`, then PaymentService + ShippingService handle downstream work async via the saga. Note that `bus.InvokeAsync<Guid>` awaits the *Place Order handler* synchronously — what makes this the right shape isn't the response code, it's that the handler only does validate-persist-stage and stays sub-second; the minutes-scale work is downstream consumers of the staged event.
 
 **Same rule for Wolverine handlers themselves**: a handler body that runs for minutes is the same anti-pattern with a different colored connection — break the work into a follow-up message handler.
 
@@ -706,7 +706,7 @@ The outbox tables live in a `wolverine` schema in each service's existing databa
 
 The other paths were considered and rejected:
 
-- **Explicit `BeginTransaction` in handlers** doesn't actually solve the dual-write problem — `bus.PublishAsync` writes to Service Bus, which the transaction can't roll back. Pseudo-fix.
+- **Explicit `BeginTransaction` in handlers** doesn't actually solve the dual-write problem — `bus.PublishAsync` writes to RabbitMQ, which the transaction can't roll back. Pseudo-fix.
 - **Hand-rolled outbox** (using the existing `EventLogs` table) would have worked but required building a dispatcher `BackgroundService` per service, a polling loop, and dedup logic. Wolverine has all of this built in.
 - **Inbox + idempotent retries** (accept at-most-once publish, rely on idempotent consumers) doesn't address the missed-publish failure modes — idempotency protects against duplicate consumption, not lost messages.
 

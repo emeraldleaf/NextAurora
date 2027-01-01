@@ -15,7 +15,7 @@ This is the reference companion to [docs/ef-core.md](ef-core.md). It walks every
 - [9. Validation — FluentValidation via Wolverine policy](#9-validation--fluentvalidation-via-wolverine-policy)
 - [10. Error handling — `GlobalExceptionHandler` + RFC 7807](#10-error-handling--globalexceptionhandler--rfc-7807)
 - [11. Rate limiting](#11-rate-limiting)
-- [12. Communication patterns — REST / gRPC / Service Bus](#12-communication-patterns--rest--grpc--service-bus)
+- [12. Communication patterns — REST / gRPC / RabbitMQ](#12-communication-patterns--rest--grpc--rabbitmq)
 - [13. Wolverine — covers MediatR + MassTransit, both now commercial](#13-wolverine--covers-mediatr--masstransit-both-now-commercial)
 - [14. Observability — OpenTelemetry + context propagation](#14-observability--opentelemetry--context-propagation)
 - [15. Logging — `Microsoft.Extensions.Logging`, not Serilog](#15-logging--microsoftextensionslogging-not-serilog)
@@ -78,7 +78,7 @@ For a learning/portfolio project where the *patterns themselves* are the deliver
 | Cost | What it buys |
 |---|---|
 | 5× the deployment surface | Independent scaling per service |
-| Real network calls (gRPC, Service Bus) | True data autonomy per bounded context |
+| Real network calls (gRPC, RabbitMQ) | True data autonomy per bounded context |
 | Cross-service eventual consistency | No shared DB schema → bounded contexts can evolve independently |
 | Polyglot persistence (Postgres + SQL Server) | Provider chosen per workload |
 | Saga complexity | Failures of one service don't crash others |
@@ -602,7 +602,7 @@ The pattern is consistent: declare a named policy + apply at the endpoint with `
 
 ---
 
-## 12. Communication patterns — REST / gRPC / Service Bus
+## 12. Communication patterns — REST / gRPC / RabbitMQ
 
 Three transports, one rule each.
 
@@ -655,7 +655,7 @@ Why async events:
 |---|---|
 | Frontend → service | REST |
 | Service A needs an immediate, definitive answer from Service B | gRPC |
-| Service A wants to notify "this thing happened" — fire and forget, possibly to multiple subscribers | Service Bus |
+| Service A wants to notify "this thing happened" — fire and forget, possibly to multiple subscribers | RabbitMQ |
 
 CLAUDE.md "Communication Patterns" codifies this. It's the same decision tree every system has to make; we just made it explicit per service.
 
@@ -924,7 +924,7 @@ Could we write our own Polly pipeline per HttpClient? Yes. We don't because:
 
 ### What it doesn't cover
 
-gRPC clients get their own resilience via `AddGrpcClient` extensions; we use the default retry policy there. Service Bus is handled by Wolverine's own retry/backoff machinery.
+gRPC clients get their own resilience via `AddGrpcClient` extensions; we use the default retry policy there. RabbitMQ is handled by Wolverine's own retry/backoff machinery.
 
 ---
 
@@ -1112,7 +1112,7 @@ A condensed walkthrough of the key decisions, each mapped to a section above. Us
 
 ### "How do you handle the dual-write problem?"
 
-> Wolverine's transactional outbox. The entity write and the outgoing message persist to a `wolverine` schema in the same DB, in the same EF Core transaction. After the handler returns, both commit together — a background dispatcher then sends the staged message to Service Bus with retry. So "order saved but event lost" can't happen.
+> Wolverine's transactional outbox. The entity write and the outgoing message persist to a `wolverine` schema in the same DB, in the same EF Core transaction. After the handler returns, both commit together — a background dispatcher then sends the staged message to RabbitMQ with retry. So "order saved but event lost" can't happen.
 
 ### "Why URL versioning over header versioning?"
 
@@ -1184,7 +1184,7 @@ The classic five, plus **Workflow** — the durable-orchestration block that new
 ### Why Dapr would *regress* what we have
 
 1. **The transactional outbox is better-integrated in Wolverine.** Dapr *does* have a transactional outbox (added v1.12) — earlier versions of this doc claimed it didn't; that's now wrong and the correction matters. But Dapr's outbox is coupled to its **state-store** model: the atomic unit is "Dapr state write + Dapr pub/sub publish," routed through a configured state component. Ours is coupled to **EF Core**: the entity write and the staged message commit in the *same* `SaveChangesAsync` against the service's own DbContext (`PersistMessagesWithSqlServer` + `AutoApplyTransactions`), with the message store living in the same database as the aggregates. For a stack where the source of truth is EF aggregates (not a Dapr state component), Wolverine's outbox is the natural fit and Dapr's would mean routing writes through Dapr's state abstraction to get the atomicity — adopting Dapr's data model, not just its messaging. So: not "Dapr can't," but "Dapr's version assumes a Dapr-shaped persistence layer we don't have."
-2. **The "swap brokers via YAML" claim oversells portability.** Broker semantics differ — Service Bus topic+subscription with sessions, FIFO, dead-lettering, and the globally-unique-subscription-name constraint doesn't map to a Kafka swap by editing one YAML line. The portability is real only for trivial fire-and-forget publishes. The real cross-cloud swap (ASB → SQS) is already in scope and handled by switching `WolverineFx.RabbitMQ` to `WolverineFx.AmazonSqs` in `Program.cs` — same handler shape, same outbox guarantees.
+2. **The "swap brokers via YAML" claim oversells portability.** Broker semantics differ — a RabbitMQ fanout exchange with one queue per consumer, and its dead-lettering, don't map to Kafka by editing one YAML line. The portability is real only for trivial fire-and-forget publishes. With Wolverine, a broker swap (RabbitMQ → SQS, for example) means switching `WolverineFx.RabbitMQ` to `WolverineFx.AmazonSqs` and the transport block in each service's `Program.cs` — same handler shape, same outbox guarantees.
 3. **Typed contracts become stringly-typed Dapr invocations.** gRPC's compile-time safety and `.proto`-based versioning would disappear behind generic `InvokeMethodAsync<T>(appId, method, payload)` calls.
 4. **Sidecar adds a hop on every call.** localhost → sidecar → network → sidecar → service. For gRPC product validation on the order hot path, measurable cost we don't pay today.
 5. **Speculative coupling at a runtime level.** The CLAUDE.md "interfaces earn their keep through consumer substitution" rule applies to runtimes too. Dapr adds an abstraction layer to enable swaps we've never needed and aren't planning. The five SDKs Dapr "replaces" in the marketing pitch are largely a strawman for our stack: Wolverine is *one* SDK covering messaging + outbox + middleware; secrets are stock .NET config; caching is HybridCache; service-to-service is gRPC. That's a coherent .NET-native stack, not five disconnected concerns.
@@ -1202,7 +1202,7 @@ NextAurora is none of these.
 
 Newer Dapr content leads with **Workflow**, not the classic five — durable execution where you write a multi-step process as ordinary C# that reads top to bottom, and the engine (built on the Durable Task Framework, same lineage as Azure Durable Functions) records each step to a state store and replays on crash. It's a genuinely good piece of technology; this is not a dismissal.
 
-**But adopting it is an orchestration-vs-choreography decision, not a "do we have durable multi-step processes" gap — and we already made the topology call the other way.** NextAurora's order saga is **choreography**: each service reacts to events independently (`OrderPlaced` → Payment, `PaymentSucceeded` → Shipping, …), there is no central orchestrator, and durability comes from the transactional outbox + durable Service Bus subscriptions + idempotent handlers (CLAUDE.md "Durability ≠ replay"). Dapr Workflow is the **orchestration** alternative: one workflow body drives the steps. Both solve "survive a restart without double-charging"; they differ on *where the flow lives*.
+**But adopting it is an orchestration-vs-choreography decision, not a "do we have durable multi-step processes" gap — and we already made the topology call the other way.** NextAurora's order saga is **choreography**: each service reacts to events independently (`OrderPlaced` → Payment, `PaymentSucceeded` → Shipping, …), there is no central orchestrator, and durability comes from the transactional outbox + durable RabbitMQ queues + idempotent handlers (CLAUDE.md "Durability ≠ replay"). Dapr Workflow is the **orchestration** alternative: one workflow body drives the steps. Both solve "survive a restart without double-charging"; they differ on *where the flow lives*.
 
 Why choreography is right *today*: the saga is shallow (4 steps), event-shaped, and sub-second per step — the article's opening complaint ("business logic scattered across handlers, nobody can read the flow top to bottom") is the real cost of choreography, but at this depth it's cheap, and the trade buys loose coupling + no orchestrator to operate.
 
