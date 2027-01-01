@@ -3,7 +3,8 @@
 > Article draft / session retrospective. Captures the cascade of integration failures
 > surfaced when the full NextAurora Aspire stack was run end-to-end locally for the first
 > time (2026-06-13). Source material for a blog post; every claim below was hit and verified
-> in a real debugging session. Tracking issue for the open piece: **#148**.
+> in a real debugging session. One piece was still open then (**#148**); it has since been
+> settled, and part of the diagnosis turned out to be wrong. See [How #148 ended](#how-148-ended).
 
 ## Thesis
 
@@ -27,11 +28,11 @@ single test can hold.
    `~/.local/bin/dotnet` wrapper silently blocked ASP.NET dev-cert trust. *Lesson: distrust the
    substrate before the code.*
 
-2. **Emulator ≠ the real thing (part 1).** Aspire 13's Azure Service Bus emulator has no
-   management API; Wolverine's `AutoProvision` (which uses it) crash-looped every messaging
-   service on startup with `BrokerInitializationException` — while the one non-messaging service
-   (Catalog) stayed up, making the failure look selective and sending early debugging toward a
-   dev-cert red herring.
+2. **Emulator ≠ the real thing (part 1).** Wolverine's `AutoProvision` needs the broker's
+   management API, which the Azure Service Bus emulator does not serve on the connection string
+   that Aspire 13 injects. It crash-looped every messaging service on startup with
+   `BrokerInitializationException` — while the one non-messaging service (Catalog) stayed up,
+   making the failure look selective and sending early debugging toward a dev-cert red herring.
 
 3. **Nobody had assigned the services a port.** Four services shipped without `launchSettings`,
    so they all defaulted to `http://localhost:5000`, collided with each other *and* with macOS
@@ -51,7 +52,7 @@ single test can hold.
    handler*, not the channel's Balancer resolver), and the catalog service had no HTTPS endpoint
    — so there was literally no HTTP/2 path for the order→catalog validation call. Checkout 409'd.
 
-6. **Emulator ≠ the real thing (part 2 — the still-open issue, #148).** Past provisioning,
+6. **Emulator ≠ the real thing (part 2 — #148).** Past provisioning,
    Wolverine *still* calls the management API to "set up" (EnsureExists) every topic/queue it
    touches — including the application topics and its own system queues (response/retries/
    dead-letter). Against the emulator these all fail, so the saga's publish silently never
@@ -98,18 +99,17 @@ transport won't bring its endpoints up unless it can complete management-API set
 string. So the saga over the emulator has *never* worked, with or without resource setup; one
 path floods the logs with errors, the other goes quiet but is equally inert.
 
-The genuinely clean fix is Wolverine's `ManagementConnectionString` pointed at the emulator's
-HTTP management port (`EMULATOR_HTTP_PORT=5300`). The blocker is environmental, not conceptual:
-Aspire's `RunAsEmulator()` only proxies the AMQP port to host-process services, and the ports are
-dynamic — so there's no injected management endpoint to point at. Closing that is an AppHost +
-Aspire-wiring task, and it's contingent on whether the emulator's 5300 actually implements the
-administration REST API the Azure SDK expects. That investigation is the remaining work on #148.
+What looked like the clean fix was Wolverine's `ManagementConnectionString` pointed at the emulator's
+HTTP management port (`EMULATOR_HTTP_PORT=5300`). Aspire's `RunAsEmulator()` only proxies the AMQP
+port to host-process services, and the ports are dynamic, so it needed extra wiring in the AppHost.
+It was tried after this was written and was not enough: the port answers for topics and queues, but
+fails for subscriptions. See [How #148 ended](#how-148-ended).
 
 **The reusable lesson holds and sharpens:** an emulator's *capability surface* isn't just "which
 API verbs exist" — it's whether your framework's **startup contract** (here: provision-or-verify
 before listen) can be satisfied at all. A library that treats the broker as something it
-*manages* rather than merely *connects to* may be fundamentally incompatible with a
-data-plane-only emulator, no matter how many flags you flip.
+*manages* rather than merely *connects to* may be fundamentally incompatible with an emulator
+that serves only part of the management plane, no matter how many flags you flip.
 
 ## Takeaways (what to do Monday)
 
@@ -122,7 +122,7 @@ data-plane-only emulator, no matter how many flags you flip.
 4. **"Works in isolation" hides cross-cutting config** — identity keys, port assignment, claim
    shapes, transport protocols — that only the full wiring exercises.
 5. **Ship the layer that works; scope the rest.** Buyer checkout shipped (PRs #144/#146/#149/
-   #151); the saga-over-emulator (#148) is a contained, documented follow-up.
+   #151); the saga-over-emulator (#148) became a contained, documented follow-up.
 
 ## Status at time of writing
 
@@ -134,3 +134,22 @@ data-plane-only emulator, no matter how many flags you flip.
   `ManagementConnectionString` → port-5300 work that actually brings the endpoints up. Tracked on #148.
 - ✅ Saga *logic* is covered by integration tests (stubbed Wolverine transport), so this is a
   local-emulator-fidelity gap, not a correctness gap.
+
+## How #148 ended
+
+- **The emulator does have a management API.** Version 2.0.0 serves it on port 5300. Topics and
+  queues answer 200, but every subscription endpoint answers HTTP 500.
+- **No setting we ran got the saga through.** With `AutoProvision` on, Wolverine's setup runs into
+  the 500. With it off, Wolverine's own system queues are never created.
+- **One of the causes was ours.** Every messaging service registered its listeners with a combined
+  `"{topic}/{subscription}"` name. Wolverine expects the subscription name alone and the topic as a
+  separate setting, so the listeners never attached. This would have failed against real Azure too.
+  The integration tests could not show it, because they replaced the transport with a stub
+  ([#158](https://github.com/emeraldleaf/NextAurora/pull/158)). The corrected registration was not
+  enough by itself, and whether it works with the system queues switched off was never confirmed.
+- **The transport changed instead.** [#159](https://github.com/emeraldleaf/NextAurora/pull/159)
+  moved every environment to RabbitMQ, and the saga ran end to end on a laptop for the first time:
+  an order went from placed to `Shipped` in seconds.
+
+The lesson on top of the others: once an emulator has a known limit, it is easy to blame it for
+everything. Check your own calls against the library's signature before you work around the emulator.
