@@ -383,7 +383,8 @@ reviews:
     - path: "**/*Test*.cs"
       instructions: |
         Integration tests are the DEFAULT for handler tests. Use Testcontainers (real
-        Postgres/SQL Server/Redis/ASB-stub) via WebApplicationFactory<Program>. The pattern
+        Postgres/SQL Server/Redis, with the RabbitMQ transport stubbed unless the test is
+        about it) via WebApplicationFactory<Program>. The pattern
         for "is this handler correct" is hit the API → assert DB state + Wolverine.Tracking
         envelopes, NOT mock a repository and verify call counts. Unit tests are reserved
         for PURE domain logic — Order.MarkAsPaid() state guards, FluentValidation rules,

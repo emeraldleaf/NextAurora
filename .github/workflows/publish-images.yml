@@ -29,6 +29,13 @@ permissions:
   contents: read
   packages: write
 
+# One build per branch at a time. Without this, an older build that finishes last would put
+# older code on `latest`, and the server would deploy it. Cancelling is safe: every run
+# builds all six images.
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   publish:
     runs-on: ubuntu-latest

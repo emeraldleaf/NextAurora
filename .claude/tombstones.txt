@@ -22,6 +22,8 @@ azure service bus
 azure\.messaging\.servicebus
 servicebus\.windows\.net
 service bus
+# The abbreviation, where it stands for our own transport (ASB alone is too common in history)
+asb[- ](stub|topic|protocol)
 # Old ASB subscription names (renamed to queue names without the -sub suffix)
 (payment-orders|notify-orders|order-payments|shipping-payments|notify-payments|order-shipping|notify-shipping)-sub
 

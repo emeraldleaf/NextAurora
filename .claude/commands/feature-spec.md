@@ -50,7 +50,7 @@ one-liner didn't say (2–4 targeted scoping questions):
 - Which service(s)? (Catalog / Order / Payment / Shipping / Notification — or new)
 - New endpoint, modifying existing behavior, or a saga step?
 - New aggregates / state transitions, or operations on existing ones?
-- External integrations (gRPC peer, new ASB topic, third-party API)?
+- External integrations (gRPC peer, new RabbitMQ exchange or queue, third-party API)?
 
 Keep questions tight. If the user's description already answers, skip.
 
@@ -97,7 +97,7 @@ mid-build, the spec becomes invalid and the AI should flag it:
 
 - Deployment target (Fly.io / Aspire local / future Hetzner)
 - DB engine version (Postgres major bumps, SQL Server provider quirks)
-- External API contracts (Stripe, ASB protocol versions)
+- External API contracts (Stripe, RabbitMQ protocol versions)
 - Auth model (JWT claim shape, Keycloak realm structure)
 - gRPC contracts shared with other services
 - CLAUDE.md rules that are themselves in flux (see open `rule-encoding-deferred` issues)
@@ -163,7 +163,7 @@ rule.
 Ask whether this introduces or changes an architectural decision worth recording:
 
 - New service / new bounded context → **yes**, draft an ADR
-- New transport (gRPC peer, new ASB topic, third-party integration) → **yes**
+- New transport (gRPC peer, new RabbitMQ exchange or queue, third-party integration) → **yes**
 - New auth model / tenancy model / security posture → **yes**
 - New cross-cutting concern (caching, observability, security) → **yes**
 - New CRUD endpoint following existing patterns → **no**
