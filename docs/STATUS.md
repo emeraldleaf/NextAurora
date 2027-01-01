@@ -2,7 +2,7 @@
 
 > **Read this first when picking up work.** Entry-point doc: where the project is, how to run it, what's source-of-truth where. Keep it short (~100 lines). **Open work lives in [GitHub Issues](https://github.com/emeraldleaf/NextAurora/issues)**, not here.
 
-**Last updated:** 2026-08-30 (deployed-demo.md as-built doc #220, README demo GIF #222, architecture diagram refresh #223, legacy Blazor Storefront removed #224, uptime probe + TLS-outage incident record #226, Keycloak post-logout redirect fix #227; prior: Turnstile live + README front door + docs/TOUR.md + public Scalar explorers)
+**Last updated:** 2026-12-31 (package and security updates #252 #272 #289 #293, product search fix #253, Postgres connection caps #254, image build order #274; prior: deployed-demo.md as-built doc #220, README demo GIF #222, architecture diagram refresh #223, legacy Blazor Storefront removed #224, uptime probe + TLS-outage incident record #226, Keycloak post-logout redirect fix #227)
 
 ---
 
@@ -16,7 +16,7 @@ Full microservices architecture (.NET 10, Aspire, Wolverine, EF Core, choreograp
 
 **Code-side loop encoded.** CLAUDE.md is the canonical rule set; `.coderabbit.yaml` mirrors it at PR-review time; `.claude/agents/architecture-reviewer.md` Pattern Checklist applies at local review time; `.claude/skills/` holds procedures; GitHub Issues holds deferred work. Continuous Rule Encoding (CLAUDE.md) is the reflexive step that makes the loop compound.
 
-**The merge train (complete).** #166 (Keycloak token policy + fail-closed HTTPS metadata + NU1903 pin), #159 (RabbitMQ transport, ASB removed — full saga verified live: order → `Shipped` in seconds), and #167 (frontend saga timeline + narrator, verified in-browser) are all merged. Wolverine is on 6.21.0 (pinned in Directory.Packages.props).
+**The merge train (complete).** #166 (Keycloak token policy + fail-closed HTTPS metadata + NU1903 pin), #159 (RabbitMQ transport, ASB removed — full saga verified live: order → `Shipped` in seconds), and #167 (frontend saga timeline + narrator, verified in-browser) are all merged. Wolverine's version is pinned in Directory.Packages.props.
 
 **Durability hardening landed:** publisher-side topology declaration + `MessagingExchanges`/`MessagingQueues` constants (#168) and durable-inbox/inline listeners (#169) — the no-loss guarantee now holds from first boot on both sides. Dead artifacts from that review are removed on **#174** (merged): the dead-end direct notification queue (#170) and the entire never-injected business-metrics holder class + the emitter-less trace source (#171 — Wolverine's own meter `Wolverine:{ServiceName}` registered via `AddMeter("Wolverine*")` in their place). That review also hardened the tombstone control itself — allowlist exemptions are now group-scoped, not file-scoped (a file-scoped exemption had silently hidden later tombstones). Still open: real-wire failure-injection tests (#68).
 
