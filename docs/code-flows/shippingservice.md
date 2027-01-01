@@ -59,6 +59,8 @@ sequenceDiagram
 
 **Why a thin static event translator.** Same Wolverine "cascading messages" pattern PaymentService uses for `OrderPlacedHandler` — the event handler returns a command, Wolverine invokes the command's handler next. The command handler is also reachable from any future direct trigger (admin endpoint, manual replay) without duplicating logic.
 
+**A crash between the two handlers loses nothing.** `CreateShipmentCommand` waits in a local queue, and by then `PaymentCompletedEvent` is already marked handled. `UseDurableLocalQueues()` in [Program.cs](../../ShippingService/Program.cs) stores it in the `wolverine` schema, so a restarted service finds it and creates the shipment. Running it twice is safe: one shipment per order.
+
 ---
 
 ## Flow 2 — `GET /api/v1/shipments/order/{orderId}` (IDOR-protected read)

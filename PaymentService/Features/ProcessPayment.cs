@@ -41,8 +41,9 @@ namespace PaymentService.Features;
 /// <para><b>Outbox atomicity</b> on the Acceptor's path: <c>AddAsync</c> + <c>PublishAsync</c>
 /// + <c>SaveChangesAsync</c> commit together — Payment(Pending) and the staged
 /// <see cref="PaymentProcessingRequested"/> envelope land in one DB transaction. If the
-/// process dies before the gateway handler runs, the existing <c>PaymentRecoveryJob</c>
-/// sweeper still picks up stuck Pendings and marks them Failed (no behavior regression).</para>
+/// process dies before the gateway handler is done, the stored envelope is run again after the
+/// restart; that needs <c>UseDurableLocalQueues()</c> in Program.cs. <c>PaymentRecoveryJob</c> is
+/// the backstop that marks payments Failed when they stay Pending anyway.</para>
 ///
 /// <para><b>Idempotency on the Gateway handler</b> (re-deliveries of
 /// <see cref="PaymentProcessingRequested"/>): two layers.

@@ -8,6 +8,8 @@ using NSubstitute;
 using PaymentService.Domain;
 using PaymentService.Features;
 using PaymentService.Infrastructure.Data;
+using Wolverine;
+using Wolverine.Runtime;
 using Wolverine.Tracking;
 using Xunit;
 
@@ -126,6 +128,92 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         var count = await db.Payments.AsNoTracking().CountAsync(p => p.OrderId == orderId);
         count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ProcessPaymentCommand_is_stored_while_it_waits_so_a_crash_cannot_lose_it()
+    {
+        // ARRANGE — OrderPlacedHandler only returns a ProcessPaymentCommand; the next handler
+        // creates the payment. By then the event is marked handled and the broker will not send it
+        // again, so the waiting command is all that is left of it. Kept only in memory, it is gone
+        // when the process dies: there is no Payment row for PaymentRecoveryJob to find, and the
+        // order stays Placed. A lock on the table makes the command wait, so the test can look at
+        // the moment a crash would hit.
+        var orderId = Guid.NewGuid();
+        StubGatewaySuccess(transactionId: "stripe_txn_durable");
+        var orderPlaced = new OrderPlacedEvent
+        {
+            OrderId = orderId,
+            BuyerId = TestAuthHandler.BuyerId,
+            PlacedAt = DateTime.UtcNow,
+            TotalAmount = 49.98m,
+            Currency = "USD",
+            Lines = [],
+        };
+
+        var host = _factory.Services.GetRequiredService<IHost>();
+        var runtime = _factory.Services.GetRequiredService<IWolverineRuntime>();
+        await using var scope = _factory.CreateDbScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        await using var tableLock = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("SELECT COUNT(*) FROM Payments WITH (TABLOCKX, HOLDLOCK)");
+
+        // ACT — Publish the event, look for the waiting command in Wolverine's message table (for
+        // at most 10 seconds), then release the lock and let the chain finish. A row that is
+        // already Handled does not count: Wolverine writes that one when the step is done, for
+        // in-memory queues too.
+        var storedWhileWaiting = false;
+        async Task PublishAndLookAsync(IMessageContext bus)
+        {
+            await bus.PublishAsync(orderPlaced);
+            for (var attempt = 0; attempt < 40 && !storedWhileWaiting; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+                storedWhileWaiting = (await runtime.Storage.Admin.AllIncomingAsync()).Any(e =>
+                    e.MessageType == typeof(ProcessPaymentCommand).FullName && e.Status != EnvelopeStatus.Handled);
+            }
+
+            await tableLock.RollbackAsync();
+        }
+
+        await host.TrackActivity().Timeout(TimeSpan.FromSeconds(60)).ExecuteAndWaitAsync(PublishAndLookAsync);
+
+        // ASSERT — Two invariants:
+        //  1) The command was in the database before it ran. That row is what a restarted service
+        //     finds and runs again.
+        //  2) Storing it did not change the result: the payment for the order is completed.
+        storedWhileWaiting.Should().BeTrue("a step that waits only in memory is lost when the process dies");
+        var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == orderId);
+        payment.Status.Should().Be(PaymentStatus.Completed);
+    }
+
+    [Fact]
+    public async Task PaymentProcessingRequested_is_stored_while_the_gateway_is_called()
+    {
+        // ARRANGE — The second hand-over inside this service: ProcessPaymentHandler saves the
+        // Payment as Pending and publishes PaymentProcessingRequested for the slow gateway call.
+        // The gateway stub stands exactly where a crash would hurt, so it looks at Wolverine's
+        // message table for us. Without a row there, a restart has nothing to run again, and
+        // PaymentRecoveryJob later marks a payment Failed that could have gone through.
+        var orderId = Guid.NewGuid();
+        var runtime = _factory.Services.GetRequiredService<IWolverineRuntime>();
+        var host = _factory.Services.GetRequiredService<IHost>();
+        var storedDuringTheCall = false;
+        _factory.Gateway
+            .ProcessPaymentAsync(Arg.Any<decimal>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                storedDuringTheCall = (await runtime.Storage.Admin.AllIncomingAsync()).Any(e =>
+                    e.MessageType == typeof(PaymentProcessingRequested).FullName && e.Status != EnvelopeStatus.Handled);
+                return new PaymentGatewayResult(Success: true, TransactionId: "stripe_txn_stored");
+            });
+
+        // ACT — Run the command and wait until the cascade settles.
+        await host.TrackActivity().Timeout(TimeSpan.FromSeconds(30))
+            .PublishMessageAndWaitAsync(new ProcessPaymentCommand(orderId, 49.98m, "USD", TestAuthHandler.BuyerId));
+
+        // ASSERT — The message was still in the database, not yet handled, during the call.
+        storedDuringTheCall.Should().BeTrue("a step that waits only in memory is lost when the process dies");
     }
 
     [Fact]

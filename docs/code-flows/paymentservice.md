@@ -80,6 +80,8 @@ sequenceDiagram
 
 **Why two handlers (`OrderPlacedHandler` + `ProcessPaymentHandler`).** The event handler is a 2-line translator that converts an event into a command and returns it. Wolverine's "cascading messages" feature picks up the return value and runs its handler next — the same `ProcessPaymentHandler` reached from the HTTP admin endpoint. One business rule, multiple entry points.
 
+**A crash between the handlers loses nothing.** Both hand-overs, `ProcessPaymentCommand` and `PaymentProcessingRequested`, wait in a local queue, and by then `OrderPlacedEvent` is already marked handled. `UseDurableLocalQueues()` in [Program.cs](../../PaymentService/Program.cs) stores them in the `wolverine` schema, so a restarted service finds the step and runs it. Running it twice is safe: one payment per order, and the gateway call carries an idempotency key.
+
 **Idempotency via existence check + unique index.** The `context.Payments.FirstOrDefaultAsync(p => p.OrderId == orderId)` lookup short-circuits on existing rows for retry/redelivery scenarios. The unique index on `OrderId` in [PaymentDbContext](../../PaymentService/Infrastructure/Data/PaymentDbContext.cs) is the DB backstop if two redeliveries race past the check at the same instant.
 
 ---
@@ -112,7 +114,7 @@ The admin endpoint matters because it's how an operator manually triggers a paym
 
 ## Flow 3 — `PaymentRecoveryJob` (BackgroundService sweeper)
 
-A Pending payment stuck past the stale threshold (default ~5 min — see [PaymentRecoveryOptions](../../PaymentService/Infrastructure/PaymentRecoveryOptions.cs)) is what you get when the gateway call hangs and the process dies mid-transaction. The next pod restart can't recover via the saga because `ProcessPaymentHandler`'s existence check would no-op on the half-written row. The sweeper handles these.
+A Pending payment stuck past the stale threshold (default ~5 min — see [PaymentRecoveryOptions](../../PaymentService/Infrastructure/PaymentRecoveryOptions.cs)) is what you get when the gateway call hangs and the process dies mid-transaction. After a restart Wolverine normally runs the stored `PaymentProcessingRequested` again and the payment completes. The sweeper is the backstop for payments that still don't move: `ProcessPaymentHandler`'s existence check would no-op on the half-written row, so sending the order through the saga again can't help.
 
 ```mermaid
 sequenceDiagram
