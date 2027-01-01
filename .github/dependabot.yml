@@ -31,6 +31,10 @@ updates:
           - "Microsoft.AspNetCore.*"
           - "Microsoft.EntityFrameworkCore*"
           - "Npgsql.EntityFrameworkCore*"
+      # Mvc.ApiExplorer needs the same version of Http, so one without the other doesn't restore.
+      asp-versioning:
+        patterns:
+          - "Asp.Versioning.*"
       wolverine:
         patterns:
           - "WolverineFx*"
@@ -83,6 +87,9 @@ updates:
       # (logging, options, caching). The ASP.NET Core and EF Core packages in the same group stay
       # on 10, so the app would run on a mix. Raise these together with TargetFramework.
       - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      # Same reason. Directory.Packages.props says why this one is referenced at all.
+      - dependency-name: "Microsoft.Bcl.Cryptography"
         update-types: ["version-update:semver-major"]
       # NSubstitute 6.0 tightened the nullability of Arg.Is<T> (CS8602, an error here because of
       # TreatWarningsAsErrors). 5.x works; take 6.x together with the test changes. See #192.

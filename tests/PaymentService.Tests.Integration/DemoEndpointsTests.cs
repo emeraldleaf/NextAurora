@@ -56,7 +56,7 @@ public sealed class DemoEndpointsTests : IClassFixture<PaymentApiFactory>
         // ASSERT —
         // 1. Status endpoint answers (the gate is open) and reports the honest state.
         status.Should().NotBeNull();
-        status!.Status.Should().Be("Unavailable");
+        status.Status.Should().Be("Unavailable");
         // 2. Pause refuses (503) instead of claiming to have paused a listener that isn't there.
         pause.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }

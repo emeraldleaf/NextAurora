@@ -61,7 +61,7 @@ public sealed class ProductReadProjectionTests(CatalogApiFactory factory) : ICla
         //  4) Currency round-trips — guards against the projection dropping non-display
         //     fields accidentally.
         dto.Should().NotBeNull();
-        dto!.Id.Should().Be(productId);
+        dto.Id.Should().Be(productId);
         dto.Name.Should().Be("Widget");
         dto.Price.Should().Be(9.99m);
         dto.Category.Should().Be(categoryName);

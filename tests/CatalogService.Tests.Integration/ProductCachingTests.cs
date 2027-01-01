@@ -64,7 +64,7 @@ public sealed class ProductCachingTests(CatalogApiFactory factory) : IClassFixtu
 
         // ASSERT (1/3) — First read returns the seeded price.
         first.Should().NotBeNull();
-        first!.Price.Should().Be(19.99m);
+        first.Price.Should().Be(19.99m);
 
         // ACT (2/3) — Delete the row directly, bypassing the cache. ExecuteDeleteAsync
         // doesn't go through the application — no cache invalidation happens. The cache
@@ -84,7 +84,7 @@ public sealed class ProductCachingTests(CatalogApiFactory factory) : IClassFixtu
         // tracked entity (which would also fail since the row is gone). Only an actual
         // cache hit produces this outcome.
         second.Should().NotBeNull("the product was cached on the first read and the DB row is now gone");
-        second!.Price.Should().Be(19.99m);
+        second.Price.Should().Be(19.99m);
     }
 
     [Fact]

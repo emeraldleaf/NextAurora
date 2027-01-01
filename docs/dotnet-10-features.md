@@ -34,7 +34,7 @@ app.MapOpenApi("/openapi/{documentName}.yaml");     // /openapi/v1.yaml
 app.MapScalarApiReference();                        // /scalar/v1 — interactive UI
 ```
 
-**Why we picked Scalar over Swagger UI**: Scalar (`Scalar.AspNetCore` 2.14.11) reads the same OpenAPI doc, but the UI is dramatically better — cleaner layout, dark mode, real fetch try-it-out (no iframe weirdness), client-code generation in 8 languages. Integrates cleanly with `Microsoft.AspNetCore.OpenApi`'s native generation.
+**Why we picked Scalar over Swagger UI**: Scalar (`Scalar.AspNetCore`) reads the same OpenAPI doc, but the UI is dramatically better — cleaner layout, dark mode, real fetch try-it-out (no iframe weirdness), client-code generation in 8 languages. Integrates cleanly with `Microsoft.AspNetCore.OpenApi`'s native generation.
 
 **Live example**: https://catalog-api-demo.fly.dev/scalar/v1
 

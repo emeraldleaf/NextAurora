@@ -113,6 +113,6 @@ public class ProductTests
 
         // Assert
         product.UpdatedAt.Should().NotBeNull();
-        product.UpdatedAt!.Value.Should().BeOnOrAfter(before);
+        product.UpdatedAt.Value.Should().BeOnOrAfter(before);
     }
 }
