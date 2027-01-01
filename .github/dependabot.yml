@@ -74,10 +74,16 @@ updates:
     ignore:
       # Aspire is bumped by hand. Dependabot raises the Aspire.Hosting.* versions but not the
       # Aspire.AppHost.Sdk version in NextAurora.AppHost.csproj (an MSBuild SDK, not a package),
-      # and the two must match. #189 was closed for this. A major still gets its PR, as a
-      # reminder. See CLAUDE.md.
+      # and the two must match. #189 was closed for this. Aspire 17 also needs code changes in the
+      # AppHost; #290 lists them and says when to remove this rule. See CLAUDE.md.
       - dependency-name: "Aspire.*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Microsoft.Extensions.* follows the .NET version in Directory.Build.props. Version 11 also
+      # installs on .NET 10, and then brings version 11 of libraries that are part of .NET 10
+      # (logging, options, caching). The ASP.NET Core and EF Core packages in the same group stay
+      # on 10, so the app would run on a mix. Raise these together with TargetFramework.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
       # NSubstitute 6.0 tightened the nullability of Arg.Is<T> (CS8602, an error here because of
       # TreatWarningsAsErrors). 5.x works; take 6.x together with the test changes. See #192.
       - dependency-name: "NSubstitute"
