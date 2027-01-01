@@ -89,6 +89,11 @@ A good war story isn't the clean final fix; it's the hypotheses that *felt* righ
 Wolverine 6 split local-queue durability into its own policy. Plausible! We added
 `opts.Policies.UseDurableLocalQueues()`. **No change** — payment still `Pending`.
 
+So it was left out, and that was only half right. It isn't the fix for *this* bug, but the services do
+need it: without it, a step one handler leaves for the next is lost when the process dies in between.
+That was found and fixed later. A setting that doesn't cure the symptom in front of you can still be
+missing.
+
 ### Wrong turn #2 — "swap the shim to `IMessageContext`"
 
 `IMessageContext` is Wolverine's transaction-aware messaging context, a superset of `IMessageBus`.

@@ -220,6 +220,7 @@ opts.PersistMessagesWithSqlServer(connStr, "wolverine");       // (or Postgresql
 opts.UseEntityFrameworkCoreTransactions();                      // EF integration
 opts.Policies.AutoApplyTransactions();                          // wrap handlers in a tx
 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();          // outgoing messages → outbox
+opts.Policies.UseDurableLocalQueues();                          // (Payment, Shipping) steps handed to itself → stored too
 opts.Policies.LogMessageStarting(LogLevel.Information);         // handler logs
 opts.AddConcurrencyRetry();                                     // retry DbUpdateConcurrencyException
 ```

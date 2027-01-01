@@ -5,7 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NextAurora.Contracts.Events;
 using ShippingService.Domain;
+using ShippingService.Features;
 using ShippingService.Infrastructure.Data;
+using Wolverine;
+using Wolverine.Runtime;
 using Wolverine.Tracking;
 using Xunit;
 
@@ -106,6 +109,60 @@ public sealed class ShippingTests(ShippingApiFactory factory) : IClassFixture<Sh
         var db = scope.ServiceProvider.GetRequiredService<ShippingDbContext>();
         var count = await db.Shipments.AsNoTracking().CountAsync(s => s.OrderId == orderId);
         count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CreateShipmentCommand_is_stored_while_it_waits_so_a_crash_cannot_lose_it()
+    {
+        // ARRANGE — PaymentCompletedHandler only returns a CreateShipmentCommand; the next handler
+        // makes the shipment. By then the event is marked handled and the broker will not send it
+        // again, so the waiting command is all that is left of it. Kept only in memory, it is gone
+        // when the process dies: a paid order that never ships. A lock on the table makes the
+        // command wait, so the test can look at the moment a crash would hit.
+        var orderId = Guid.NewGuid();
+        var paymentEvent = new PaymentCompletedEvent
+        {
+            PaymentId = Guid.NewGuid(),
+            OrderId = orderId,
+            BuyerId = TestAuthHandler.BuyerId,
+            Amount = 50m,
+            Provider = "stripe-test",
+            CompletedAt = DateTime.UtcNow,
+        };
+
+        var host = _factory.Services.GetRequiredService<IHost>();
+        var runtime = _factory.Services.GetRequiredService<IWolverineRuntime>();
+        await using var scope = _factory.CreateDbScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShippingDbContext>();
+        await using var tableLock = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("""LOCK TABLE "Shipments" IN ACCESS EXCLUSIVE MODE""");
+
+        // ACT — Publish the event, look for the waiting command in Wolverine's message table (for
+        // at most 10 seconds), then release the lock and let the step finish. A row that is already
+        // Handled does not count: Wolverine writes that one when the step is done, for in-memory
+        // queues too.
+        var storedWhileWaiting = false;
+        async Task PublishAndLookAsync(IMessageContext bus)
+        {
+            await bus.PublishAsync(paymentEvent);
+            for (var attempt = 0; attempt < 40 && !storedWhileWaiting; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+                storedWhileWaiting = (await runtime.Storage.Admin.AllIncomingAsync()).Any(e =>
+                    e.MessageType == typeof(CreateShipmentCommand).FullName && e.Status != EnvelopeStatus.Handled);
+            }
+
+            await tableLock.RollbackAsync();
+        }
+
+        await host.TrackActivity().Timeout(TimeSpan.FromSeconds(60)).ExecuteAndWaitAsync(PublishAndLookAsync);
+
+        // ASSERT — Two invariants:
+        //  1) The command was in the database before it ran. That row is what a restarted service
+        //     finds and runs again.
+        //  2) Storing it did not change the result: one shipment for the order.
+        storedWhileWaiting.Should().BeTrue("a step that waits only in memory is lost when the process dies");
+        (await db.Shipments.AsNoTracking().CountAsync(s => s.OrderId == orderId)).Should().Be(1);
     }
 
     [Fact]

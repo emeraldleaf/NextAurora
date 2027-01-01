@@ -574,6 +574,8 @@ reviews:
         services) are buffered and lose in-flight messages on crash (see #169).
         A stateless service's handler must also do the work itself: a command
         it returns waits in memory after the ack and is lost if it fails.
+        A store-backed service whose handlers return or publish a message for
+        the same service also needs UseDurableLocalQueues.
         (3) Exchange/queue name literals duplicated between BindExchange().ToQueue()
         and ListenToRabbitQueue() must be a single const — a typo'd name is silently
         auto-provisioned and the consumer starves with no error.

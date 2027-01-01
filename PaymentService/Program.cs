@@ -80,6 +80,11 @@ builder.Host.UseWolverine(opts =>
     // Durable INBOX too — durability is per-direction: without this, listeners run buffered
     // (broker acked before handlers run; a crash loses the buffer). See CLAUDE.md (#169).
     opts.Policies.UseDurableInboxOnAllListeners();
+    // And the steps this service hands to ITSELF: ProcessPaymentCommand (returned by
+    // OrderPlacedHandler) and PaymentProcessingRequested. Without this they wait only in memory,
+    // after the event is already marked handled: a crash loses the step and the order stops there.
+    // See CLAUDE.md.
+    opts.Policies.UseDurableLocalQueues();
 
     // Single-project assembly — Wolverine auto-discovers handlers from the entry assembly,
     // so no explicit IncludeAssembly call is needed.
