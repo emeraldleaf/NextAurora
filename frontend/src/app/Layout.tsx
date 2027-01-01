@@ -11,6 +11,10 @@ export function Layout() {
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900">
+      {/* On every page, above everything else: somebody who lands here must not think it's a real shop. */}
+      <p className="bg-zinc-900 px-6 py-2 text-center text-sm text-white">
+        This is a demo with fake data. No real orders are placed or shipped, and no money changes hands.
+      </p>
       <header className="flex items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3">
         <Link to="/" className="font-semibold">
           NextAurora
