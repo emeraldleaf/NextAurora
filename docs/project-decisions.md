@@ -1044,45 +1044,45 @@ Enforced via `.editorconfig` naming rules; `EnforceCodeStyleInBuild=true` makes 
 
 ## 20. Library decisions reference table
 
-The full inventory of significant non-Microsoft libraries, what they do, why we picked them, and what the alternatives would be.
+The full inventory of significant non-Microsoft libraries, what they do, why we picked them, and what the alternatives would be. The versions are in [Directory.Packages.props](../Directory.Packages.props).
 
-| Package | Version | Role | Why this, not [X] |
-|---|---|---|---|
-| **WolverineFx** | 6.8.0 | In-process CQRS dispatch + distributed async messaging + transactional outbox | Covers what **MediatR** (in-process CQRS — commercial since 2024) and **MassTransit** (distributed messaging — commercial in v9, GA Q1 2026) together do, in one MIT-licensed framework. The combined library + license story is the load-bearing reason |
-| **WolverineFx.RabbitMQ** | 6.8.0 | Wolverine transport for RabbitMQ | Broker in every environment (local/CI/Hetzner); swappable for another Wolverine transport if a cloud-managed target lands |
-| **WolverineFx.SqlServer / .Postgresql** | 6.8.0 | Wolverine outbox persistence | Same DB as the service, same transaction as the entity write |
-| **Microsoft.EntityFrameworkCore** | 10.0.16 | ORM | Standard .NET ORM. See [ef-core.md](ef-core.md) for the full decision |
-| **Npgsql.EntityFrameworkCore.PostgreSQL** | 10.0.0 | Postgres EF provider | Only viable Postgres provider for EF Core |
-| **Microsoft.EntityFrameworkCore.SqlServer** | 10.0.16 | SQL Server EF provider | Microsoft's first-party SQL Server provider |
-| **Dapper** | 2.1.72 | Sanctioned escape hatch from EF for raw SQL | Plumbing only; no current query uses it. See [ef-core.md §19](ef-core.md#19-dapper-escape-hatch) |
-| **Microsoft.Extensions.Caching.Hybrid** | 10.5.0 | L1+L2 caching with stampede protection | vs hand-rolled L1/L2 — see §16 |
-| **Microsoft.Extensions.Caching.StackExchangeRedis** | 10.0.2 | Redis L2 backend for HybridCache | Standard ASP.NET Core Redis integration |
-| **Microsoft.Extensions.Http.Resilience** | 10.1.0 | Wraps Polly v8 with curated defaults | vs custom Polly pipelines — one line gives the full pattern |
-| **FluentValidation.DependencyInjectionExtensions** | (latest) | DI integration for FluentValidation validators | Standard FluentValidation auto-discovery |
-| **WolverineFx.FluentValidation** | 6.8.0 | Wolverine pipeline integration | Runs validators before handlers |
-| **Asp.Versioning.Http** | 10.0.0 | URL-segment API versioning | vs header versioning — see §5 |
-| **Asp.Versioning.Mvc.ApiExplorer** | 10.0.0 | OpenAPI integration for versioned routes | Required for `MapV1ApiGroup` helper |
-| **Microsoft.AspNetCore.OpenApi** | 10.0.2 | OpenAPI emission | First-party, replaces Swashbuckle for new projects |
-| **Scalar.AspNetCore** | 2.14.11 | Interactive API reference UI | vs Swashbuckle UI — newer, cleaner UX |
-| **Grpc.AspNetCore** | (latest) | gRPC server (CatalogService) | Standard .NET gRPC |
-| **Grpc.Net.ClientFactory** | (latest) | gRPC client factory (OrderService) | DI-friendly gRPC client registration |
-| **OpenTelemetry.Extensions.Hosting** | 1.15.3 | OTel integration with ASP.NET Core hosting | Standard OTel .NET integration |
-| **OpenTelemetry.Exporter.OpenTelemetryProtocol** | 1.15.3 | OTLP exporter for traces/metrics/logs | Vendor-neutral; OTLP is the standard |
-| **OpenTelemetry.Instrumentation.AspNetCore / .Http / .Runtime / .GrpcNetClient** | 1.15.0 / .x | Auto-instrumentation for HTTP, gRPC, runtime | The auto-instrumentation set we need |
-| **xunit + xunit.runner.visualstudio** | 2.9.3 / 3.0.2 | Test framework | Standard .NET test framework |
-| **AwesomeAssertions** | 9.4.0 | Fluent assertions (FluentAssertions fork) | vs FluentAssertions 8 — that went paid-license; AwesomeAssertions is the MIT fork |
-| **NSubstitute** | 5.3.0 | Mocking | vs Moq — Moq 4.20 added SponsorLink (controversial), NSubstitute has a cleaner API anyway |
-| **Bogus** | 35.6.1 | Realistic test data generation | Standard for .NET; faster than hand-coding test builders |
-| **Microsoft.AspNetCore.Mvc.Testing** | 10.0.8 | `WebApplicationFactory<TEntryPoint>` for integration tests | Microsoft's first-party integration-test harness |
-| **Testcontainers.PostgreSql / .Redis / .MsSql** | 4.11.0 | Real DB containers in tests | Only reliable way to test real provider behavior |
-| **coverlet.collector** | 10.0.0 | Coverage XML for `dotnet test --collect "XPlat Code Coverage"` | Ships with the test SDK |
-| **BenchmarkDotNet** | 0.15.8 | Micro-benchmark harness | Standard .NET benchmarking |
-| **Meziantou.Analyzer** | 2.0.257 | Static analysis | CancellationToken, async patterns, StringComparer |
-| **SonarAnalyzer.CSharp** | 10.16.0.128591 | Static analysis | Cognitive complexity, dead code, security patterns |
-| **Roslynator.Analyzers** | 4.14.1 | Static analysis | Style + perf micro-optimizations |
-| **Microsoft.CodeAnalysis.BannedApiAnalyzers** | 3.3.4 | Build-time bans for `Task.WaitAll` etc. | Combined with `BannedSymbols.txt` |
-| **Aspire.Hosting.* / Aspire.AppHost.Sdk** | 13.6.5 | Local-dev orchestration (Aspire) | The .NET orchestrator for local microservices dev |
-| **Asp.Versioning.* / JasperFx.Resources** | 10.0.0 / (latest) | Versioning + Wolverine resource setup | Required infrastructure |
+| Package | Role | Why this, not [X] |
+|---|---|---|
+| **WolverineFx** | In-process CQRS dispatch + distributed async messaging + transactional outbox | Covers what **MediatR** (in-process CQRS — commercial since 2024) and **MassTransit** (distributed messaging — commercial in v9, GA Q1 2026) together do, in one MIT-licensed framework. The combined library + license story is the load-bearing reason |
+| **WolverineFx.RabbitMQ** | Wolverine transport for RabbitMQ | Self-hosted, so the same broker can run on a laptop, in CI and on a server; swappable for another Wolverine transport. See [§12](#12-communication-patterns--rest--grpc--rabbitmq) |
+| **WolverineFx.SqlServer / .Postgresql** | Wolverine outbox persistence | Same DB as the service, same transaction as the entity write |
+| **Microsoft.EntityFrameworkCore** | ORM | Standard .NET ORM. See [ef-core.md](ef-core.md) for the full decision |
+| **Npgsql.EntityFrameworkCore.PostgreSQL** | Postgres EF provider | Only viable Postgres provider for EF Core |
+| **Microsoft.EntityFrameworkCore.SqlServer** | SQL Server EF provider | Microsoft's first-party SQL Server provider |
+| **Dapper** | Sanctioned escape hatch from EF for raw SQL | For the few queries EF Core expresses badly. See [ef-core.md §19](ef-core.md#19-dapper-escape-hatch) |
+| **Microsoft.Extensions.Caching.Hybrid** | L1+L2 caching with stampede protection | vs hand-rolled L1/L2 — see §16 |
+| **Microsoft.Extensions.Caching.StackExchangeRedis** | Redis L2 backend for HybridCache | Standard ASP.NET Core Redis integration |
+| **Microsoft.Extensions.Http.Resilience** | Wraps Polly v8 with curated defaults | vs custom Polly pipelines — one line gives the full pattern |
+| **FluentValidation.DependencyInjectionExtensions** | DI integration for FluentValidation validators | Standard FluentValidation auto-discovery |
+| **WolverineFx.FluentValidation** | Wolverine pipeline integration | Runs validators before handlers |
+| **Asp.Versioning.Http** | URL-segment API versioning | vs header versioning — see §5 |
+| **Asp.Versioning.Mvc.ApiExplorer** | OpenAPI integration for versioned routes | Required for `MapV1ApiGroup` helper |
+| **Microsoft.AspNetCore.OpenApi** | OpenAPI emission | First-party, replaces Swashbuckle for new projects |
+| **Scalar.AspNetCore** | Interactive API reference UI | vs Swashbuckle UI — newer, cleaner UX |
+| **Grpc.AspNetCore** | gRPC server (CatalogService) | Standard .NET gRPC |
+| **Grpc.Net.ClientFactory** | gRPC client factory (OrderService) | DI-friendly gRPC client registration |
+| **OpenTelemetry.Extensions.Hosting** | OTel integration with ASP.NET Core hosting | Standard OTel .NET integration |
+| **OpenTelemetry.Exporter.OpenTelemetryProtocol** | OTLP exporter for traces/metrics/logs | Vendor-neutral; OTLP is the standard |
+| **OpenTelemetry.Instrumentation.AspNetCore / .Http / .Runtime / .GrpcNetClient** | Auto-instrumentation for HTTP, gRPC, runtime | The auto-instrumentation set we need |
+| **xunit + xunit.runner.visualstudio** | Test framework | Standard .NET test framework |
+| **AwesomeAssertions** | Fluent assertions (FluentAssertions fork) | vs FluentAssertions 8 — that went paid-license; AwesomeAssertions is the MIT fork |
+| **NSubstitute** | Mocking | vs Moq — Moq 4.20 added SponsorLink (controversial), NSubstitute has a cleaner API anyway |
+| **Bogus** | Realistic test data generation | Standard for .NET; faster than hand-coding test builders |
+| **Microsoft.AspNetCore.Mvc.Testing** | `WebApplicationFactory<TEntryPoint>` for integration tests | Microsoft's first-party integration-test harness |
+| **Testcontainers.PostgreSql / .Redis / .MsSql** | Real DB containers in tests | Only reliable way to test real provider behavior |
+| **coverlet.collector** | Coverage XML for `dotnet test --collect "XPlat Code Coverage"` | Ships with the test SDK |
+| **BenchmarkDotNet** | Micro-benchmark harness | Standard .NET benchmarking |
+| **Meziantou.Analyzer** | Static analysis | CancellationToken, async patterns, StringComparer |
+| **SonarAnalyzer.CSharp** | Static analysis | Cognitive complexity, dead code, security patterns |
+| **Roslynator.Analyzers** | Static analysis | Style + perf micro-optimizations |
+| **Microsoft.CodeAnalysis.BannedApiAnalyzers** | Build-time bans for `Task.WaitAll` etc. | Combined with `BannedSymbols.txt` |
+| **Aspire.Hosting.* / Aspire.AppHost.Sdk** | Local-dev orchestration (Aspire) | The .NET orchestrator for local microservices dev |
+| **Asp.Versioning.* / JasperFx.Resources** | Versioning + Wolverine resource setup | Required infrastructure |
 
 ---
 

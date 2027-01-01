@@ -72,7 +72,7 @@ public sealed class OrderReadProjectionTests(OrderApiFactory factory) : IClassFi
         //  5) Line content round-trips (ProductName + Quantity + UnitPrice). The
         //     projection inside the projection has to work end-to-end.
         dto.Should().NotBeNull();
-        dto!.OrderId.Should().Be(order.Id);
+        dto.OrderId.Should().Be(order.Id);
         dto.BuyerId.Should().Be(buyerId);
         dto.TotalAmount.Should().Be(2 * 15m + 1 * 25m);
         dto.Status.Should().Be(nameof(OrderStatus.Placed));
