@@ -2,7 +2,7 @@
 
 **This deployment exists to be a demo.** It is a real distributed system — real broker, real
 outbox, real per-service databases, real TLS — deliberately running with demo-grade
-operational choices, each listed [below](#demo-grade-by-choice-what-production-would-do-differently)
+operational choices, each listed [below](#demo-grade-by-choice--what-production-would-do-differently)
 with what production would do instead. The plan and its decision history (Fly.io → Dokploy →
 compose, D1–D4) live in [full-saga-deployment-plan.md](full-saga-deployment-plan.md); the
 box-level file map lives in [deploy/vps/README.md](../deploy/vps/README.md); this doc is the
