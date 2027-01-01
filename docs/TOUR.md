@@ -81,7 +81,7 @@ just reacts to events. That's the choreography saga; the trade-offs vs orchestra
 (states enforced by the aggregate, not by whoever calls it). NotificationService consumed
 the placed and shipped events (and would consume a payment failure) from its `notify-*`
 queues — it has no `PaymentCompletedEvent` handler, so that message is received and ignored
-([`NotificationEventHandlers.cs`](../NotificationService/Features/NotificationEventHandlers.cs)) —
+([`NotifyBuyerHandler.cs`](../NotificationService/Features/NotifyBuyerHandler.cs)) —
 stateless, duplicate-tolerant, no database.
 
 ## 8 · The read side — [`GetOrderById.cs`](../OrderService/Features/GetOrderById.cs)

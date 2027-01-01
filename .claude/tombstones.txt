@@ -85,3 +85,8 @@ orderrepository\.
 # Claude Code runs a hook in the current folder, so a relative script is not found after a `cd`,
 # and a hook that blocks something lets it pass. Start the command with "$CLAUDE_PROJECT_DIR".
 "command":[[:space:]]*"(\./)?\.claude/
+
+[notification-event-handlers]
+# Renamed to NotifyBuyerHandler in #296. Wolverine doesn't find a class with this name (it has to
+# end in Handler or Consumer), so the service never sent a notification.
+notificationeventhandlers

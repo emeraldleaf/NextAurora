@@ -4,7 +4,7 @@ using NotificationService.Features;
 
 namespace NotificationService.Tests.Unit.Application;
 
-public class NotificationEventHandlersTests
+public class NotifyBuyerHandlerTests
 {
     [Fact]
     public void Handle_OrderPlaced_BuildsOrderReceivedRequestForBuyer()
@@ -28,7 +28,7 @@ public class NotificationEventHandlersTests
         };
 
         // ACT — Pure function: same input → same output.
-        var result = NotificationEventHandlers.Handle(@event);
+        var result = NotifyBuyerHandler.Handle(@event);
 
         // ASSERT — Four invariants:
         //  1) RecipientId is the BUYER (not the order, not the seller) — defends against
@@ -64,7 +64,7 @@ public class NotificationEventHandlersTests
         };
 
         // ACT — Call the static translator.
-        var result = NotificationEventHandlers.Handle(@event);
+        var result = NotifyBuyerHandler.Handle(@event);
 
         // ASSERT — Two invariants:
         //  1) Subject is the canonical string.
@@ -92,7 +92,7 @@ public class NotificationEventHandlersTests
         };
 
         // ACT — Call the static translator.
-        var result = NotificationEventHandlers.Handle(@event);
+        var result = NotifyBuyerHandler.Handle(@event);
 
         // ASSERT — Four invariants:
         //  1) RecipientId is the BUYER, not the OrderId. The event used to lack BuyerId

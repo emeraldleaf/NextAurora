@@ -74,7 +74,7 @@ retired-repositories  docs/observability-and-context-propagation.md
 retired-repositories  docs/code-flows/notificationservice.md
 retired-repositories  docs/code-flows/orderservice.md
 retired-repositories  docs/code-flows/shippingservice.md
-retired-repositories  NotificationService/Features/NotificationEventHandlers.cs
+retired-repositories  NotificationService/Features/NotifyBuyerHandler.cs
 retired-repositories  OrderService/Infrastructure/DependencyInjection.cs
 retired-repositories  PaymentService/Infrastructure/DependencyInjection.cs
 retired-repositories  ShippingService/Infrastructure/DependencyInjection.cs
@@ -88,3 +88,9 @@ retired-repositories  .claude/scripts/check-tombstones.sh
 #     tracked files only, so an untracked new control file passes the audit locally and
 #     fails on the next run. Run the audit after `git add` when adding control files.
 clean-architecture-layout  .claude/doc-paths-allowlist.txt
+
+# --- notification-event-handlers: these explain why the class was renamed.
+notification-event-handlers  CLAUDE.md
+notification-event-handlers  NotificationService/Features/NotifyBuyerHandler.cs
+notification-event-handlers  tests/NotificationService.Tests.Unit/EventDeliveryTests.cs
+notification-event-handlers  .claude/tombstones.txt

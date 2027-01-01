@@ -21,8 +21,14 @@ namespace NotificationService.Features;
 /// contract that mattered. When a real recipient lookup lands (gRPC to a user service, local
 /// cache hydrated from <c>UserCreated</c> events), introduce the seam then.
 /// </para>
+/// <para>
+/// <b>Keep the name ending in <c>Handler</c>.</b> Wolverine only finds classes whose name ends in
+/// <c>Handler</c> or <c>Consumer</c>. This one was called <c>NotificationEventHandlers</c>, so
+/// every event was dropped. <c>HandlerNamingTests</c> checks the names in all services. (A name
+/// ending in <c>EventHandler</c> isn't possible: the analyzers keep it for .NET events, CA1711.)
+/// </para>
 /// </summary>
-public static class NotificationEventHandlers
+public static class NotifyBuyerHandler
 {
     public static SendNotificationRequest Handle(OrderPlacedEvent @event)
     {

@@ -15,7 +15,7 @@ sequenceDiagram
     autonumber
     participant MQ as RabbitMQ<br/>(notify-orders / notify-payments /<br/>notify-shipping queues, each bound to<br/>its event family's fanout exchange)
     participant W as Wolverine consumer +<br/>ContextPropagation middleware
-    participant EH as NotificationEventHandlers<br/>Features/NotificationEventHandlers.cs<br/>(3 static overloads, return commands)
+    participant EH as NotifyBuyerHandler<br/>Features/NotifyBuyerHandler.cs<br/>(3 static overloads, return commands)
     participant SH as SendNotificationHandler<br/>Features/SendNotification.cs
     participant Send as INotificationSender<br/>Features/SendNotification.cs<br/>(port)
     participant CS as ConsoleNotificationSender<br/>Infrastructure/<br/>(dev impl —<br/>SendGrid/Twilio/SES swap in prod)
@@ -47,7 +47,7 @@ sequenceDiagram
     end
 ```
 
-**The three event-handler overloads** (all in [NotificationEventHandlers.cs](../../NotificationService/Features/NotificationEventHandlers.cs)):
+**The three event-handler overloads** (all in [NotifyBuyerHandler.cs](../../NotificationService/Features/NotifyBuyerHandler.cs)):
 
 | Event consumed | Source service | Email subject | Notes |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Adding a `Notification` entity with `Create()`, status enum, `private set` prope
 
 | Path | Purpose |
 |---|---|
-| [Features/NotificationEventHandlers.cs](../../NotificationService/Features/NotificationEventHandlers.cs) | Three static `Handle(@event)` overloads — each returns a `SendNotificationRequest` (Wolverine cascading) |
+| [Features/NotifyBuyerHandler.cs](../../NotificationService/Features/NotifyBuyerHandler.cs) | Three static `Handle(@event)` overloads — each returns a `SendNotificationRequest` (Wolverine cascading) |
 | [Features/SendNotification.cs](../../NotificationService/Features/SendNotification.cs) | The request record + `INotificationSender` port + `SendNotificationHandler` (all in one file — VSA) |
 | [Infrastructure/ConsoleNotificationSender.cs](../../NotificationService/Infrastructure/ConsoleNotificationSender.cs) | Dev-time `INotificationSender` impl — logs instead of sending |
 | [Infrastructure/DependencyInjection.cs](../../NotificationService/Infrastructure/DependencyInjection.cs) | DI wiring (registers the sender impl) |
