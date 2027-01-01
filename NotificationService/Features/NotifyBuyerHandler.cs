@@ -1,11 +1,18 @@
+using System.Globalization;
 using NextAurora.Contracts.Events;
 
 namespace NotificationService.Features;
 
 /// <summary>
-/// Three event handlers in one class. Each <c>Handle</c> overload converts a domain event from
-/// another service into a <see cref="SendNotificationRequest"/>; Wolverine sees the returned
-/// command and cascades it to <see cref="SendNotificationHandler"/>.
+/// Three event handlers in one class. Each one turns an event from another service into a
+/// <see cref="SendNotificationRequest"/> and sends it through <see cref="SendNotificationHandler"/>.
+///
+/// <para>
+/// <b>Why it sends here</b> and doesn't return the request for Wolverine to run next: that next
+/// step would wait in memory only, and RabbitMQ deletes an event once its handler is done. A send
+/// that failed after that was lost. Now the event is done when the notification is sent.
+/// Program.cs has the retry rules.
+/// </para>
 ///
 /// <para>
 /// <b>Why merged:</b> each handler is pure event-to-command mapping with no state and no
@@ -30,14 +37,28 @@ namespace NotificationService.Features;
 /// </summary>
 public static class NotifyBuyerHandler
 {
-    public static SendNotificationRequest Handle(OrderPlacedEvent @event)
+    public static Task HandleAsync(OrderPlacedEvent @event, SendNotificationHandler notifications, CancellationToken cancellationToken) =>
+        notifications.HandleAsync(ToRequest(@event), cancellationToken);
+
+    public static Task HandleAsync(PaymentFailedEvent @event, SendNotificationHandler notifications, CancellationToken cancellationToken) =>
+        notifications.HandleAsync(ToRequest(@event), cancellationToken);
+
+    public static Task HandleAsync(ShipmentDispatchedEvent @event, SendNotificationHandler notifications, CancellationToken cancellationToken) =>
+        notifications.HandleAsync(ToRequest(@event), cancellationToken);
+
+    /// <summary>
+    /// The total is written with the order's own currency code ("100.50 EUR"). The <c>C</c> format
+    /// would use the currency of the server's language settings instead, and a container has none.
+    /// </summary>
+    public static SendNotificationRequest ToRequest(OrderPlacedEvent @event)
     {
         var email = $"buyer-{@event.BuyerId:N}@placeholder.local";
         return new SendNotificationRequest(
             @event.BuyerId,
             email,
             "Order Received",
-            $"Your order {@event.OrderId} has been received. Total: {@event.TotalAmount:C}",
+            string.Create(CultureInfo.InvariantCulture,
+                $"Your order {@event.OrderId} has been received. Total: {@event.TotalAmount:N2} {@event.Currency}"),
             "Email");
     }
 
@@ -48,7 +69,7 @@ public static class NotifyBuyerHandler
     /// message rather than passing the raw provider error code through. Tracked as future
     /// product-approved copy work.
     /// </summary>
-    public static SendNotificationRequest Handle(PaymentFailedEvent @event)
+    public static SendNotificationRequest ToRequest(PaymentFailedEvent @event)
     {
         var email = $"buyer-{@event.BuyerId:N}@placeholder.local";
         var body = $"Your payment for order {@event.OrderId} could not be processed. " +
@@ -62,7 +83,7 @@ public static class NotifyBuyerHandler
             "Email");
     }
 
-    public static SendNotificationRequest Handle(ShipmentDispatchedEvent @event)
+    public static SendNotificationRequest ToRequest(ShipmentDispatchedEvent @event)
     {
         var email = $"buyer-{@event.BuyerId:N}@placeholder.local";
         return new SendNotificationRequest(

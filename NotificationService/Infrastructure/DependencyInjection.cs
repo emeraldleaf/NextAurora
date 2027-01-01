@@ -36,6 +36,8 @@ public static class DependencyInjection
     public static IServiceCollection AddNotificationInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<INotificationSender, ConsoleNotificationSender>();
+        // NotifyBuyerHandler calls it directly, and Wolverine doesn't register handlers for that.
+        services.AddScoped<SendNotificationHandler>();
         return services;
     }
 }

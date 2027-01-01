@@ -15,35 +15,36 @@ sequenceDiagram
     autonumber
     participant MQ as RabbitMQ<br/>(notify-orders / notify-payments /<br/>notify-shipping queues, each bound to<br/>its event family's fanout exchange)
     participant W as Wolverine consumer +<br/>ContextPropagation middleware
-    participant EH as NotifyBuyerHandler<br/>Features/NotifyBuyerHandler.cs<br/>(3 static overloads, return commands)
+    participant EH as NotifyBuyerHandler<br/>Features/NotifyBuyerHandler.cs<br/>(one method per event)
     participant SH as SendNotificationHandler<br/>Features/SendNotification.cs
     participant Send as INotificationSender<br/>Features/SendNotification.cs<br/>(port)
     participant CS as ConsoleNotificationSender<br/>Infrastructure/<br/>(dev impl —<br/>SendGrid/Twilio/SES swap in prod)
 
     MQ->>W: OrderPlacedEvent<br/>OR PaymentFailedEvent<br/>OR ShipmentDispatchedEvent
     Note over W: ContextPropagation restores<br/>logger scope from envelope headers
-    W->>EH: Handle(@event)
-    Note over EH: pure event-to-command mapping —<br/>no I/O, no state, just string formatting<br/>(see "Why merged into one class" below)
-    EH-->>W: returns SendNotificationRequest<br/>(Wolverine cascading message)
-    W->>SH: HandleAsync(request, ct)
+    W->>EH: HandleAsync(@event, notifications, ct)
+    Note over EH: ToRequest(@event) writes the text —<br/>no I/O, no state, just string formatting<br/>(see "Why all three overloads in one class" below)
+    EH->>SH: HandleAsync(request, ct)
+    Note over EH,SH: A direct call, so the event is done<br/>only when the notification is sent
 
     Note over SH: minimal email-shape check —<br/>'@' present and length <= 254.<br/>Full RFC 5322 is over-validation —<br/>most RFC-valid addresses are<br/>still wrong in practice.
 
     alt invalid email shape
         SH-->>W: throw ArgumentException
-        Note over W: Wolverine retries → DLQ —<br/>requests only ever arrive via the bus<br/>(no HTTP endpoint dispatches this)
+        Note over W: no retry, a bad address stays bad —<br/>the event goes to RabbitMQ's<br/>wolverine-dead-letter-queue
     else valid
         SH->>Send: SendAsync(email, subject, body, channel, ct)
         Send->>CS: dispatch
         Note over CS: dev — logs to console.<br/>prod adapter (SendGrid, Twilio,<br/>Amazon SES) is a DI swap —<br/>no handler code changes.
         CS-->>SH: ok
         SH-->>W: ok (NotificationsSent counter ++)
+        W->>MQ: done, delete the event
     end
 
     alt sender throws (transient failure)
         SH->>SH: log error
         SH-->>W: re-throw
-        Note over W: Wolverine retry policy fires —<br/>re-throw is what makes that work.<br/>Swallowing the exception would<br/>silently drop the notification.
+        Note over W: tries again after 1, 5 and 15 seconds<br/>(Program.cs), then the event goes to<br/>wolverine-dead-letter-queue.<br/>Swallowing the exception would<br/>silently drop the notification.
     end
 ```
 
@@ -56,6 +57,8 @@ sequenceDiagram
 | `ShipmentDispatchedEvent` | ShippingService | "Order Shipped" | Buyer ID in event → placeholder email (`BuyerId` denormalized from the Shipment aggregate) |
 
 **Why all three overloads in one class.** Each handler is pure event-to-command mapping with no state and no branching beyond string formatting. Splitting them into separate classes would be uniform with the saga services (OrderService) but doesn't earn its keep here. If one grows real logic (lookup against a user-prefs cache, channel selection, A/B copy), promote it back to its own file at that point. The pattern explicitly allows this in [SendNotification.cs](../../NotificationService/Features/SendNotification.cs) — VSA puts what-changes-together in one place.
+
+**Why the handler sends, and doesn't return the request.** A handler can return a command, and Wolverine runs it as the next step. That lost notifications: the next step waited in memory only, after RabbitMQ had already deleted the event, and this service has no database to keep it in. A failed send was tried once and then gone. Now sending is part of handling the event, and the retry rules in [Program.cs](../../NotificationService/Program.cs) apply to it. `EventDeliveryTests` covers this.
 
 **Why no `IRecipientResolver` abstraction.** There used to be a stub `RecipientResolver` returning the same placeholder emails. It was deleted because the stub didn't enforce any contract that mattered — the abstraction wasn't earning its keep (per CLAUDE.md's "Interfaces earn their keep through consumer substitution"). When a real recipient lookup lands (gRPC to a user service, or a local cache hydrated from `UserCreated` events), introduce the seam at that point.
 
@@ -103,11 +106,11 @@ Adding a `Notification` entity with `Create()`, status enum, `private set` prope
 
 | Path | Purpose |
 |---|---|
-| [Features/NotifyBuyerHandler.cs](../../NotificationService/Features/NotifyBuyerHandler.cs) | Three static `Handle(@event)` overloads — each returns a `SendNotificationRequest` (Wolverine cascading) |
+| [Features/NotifyBuyerHandler.cs](../../NotificationService/Features/NotifyBuyerHandler.cs) | One `HandleAsync` per event — `ToRequest` writes the text, `SendNotificationHandler` sends it |
 | [Features/SendNotification.cs](../../NotificationService/Features/SendNotification.cs) | The request record + `INotificationSender` port + `SendNotificationHandler` (all in one file — VSA) |
 | [Infrastructure/ConsoleNotificationSender.cs](../../NotificationService/Infrastructure/ConsoleNotificationSender.cs) | Dev-time `INotificationSender` impl — logs instead of sending |
-| [Infrastructure/DependencyInjection.cs](../../NotificationService/Infrastructure/DependencyInjection.cs) | DI wiring (registers the sender impl) |
-| [Program.cs](../../NotificationService/Program.cs) | Composition root — Wolverine + RabbitMQ queue bindings (notify-orders / notify-payments / notify-shipping) |
+| [Infrastructure/DependencyInjection.cs](../../NotificationService/Infrastructure/DependencyInjection.cs) | DI wiring (registers the sender impl and `SendNotificationHandler`) |
+| [Program.cs](../../NotificationService/Program.cs) | Composition root — Wolverine + RabbitMQ queue bindings (notify-orders / notify-payments / notify-shipping), retry rules |
 
 ---
 

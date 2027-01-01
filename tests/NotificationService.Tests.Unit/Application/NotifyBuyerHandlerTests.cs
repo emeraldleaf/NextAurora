@@ -11,10 +11,9 @@ public class NotifyBuyerHandlerTests
     {
         // ARRANGE — NotificationService is the saga's "tell the buyer what happened"
         // sidecar. Each event type maps to a templated notification. OrderPlacedEvent
-        // → "Order Received" email to the buyer. Like other Wolverine cascading-message
-        // handlers in this repo, this is a static pure-function translator — the event
-        // shape maps to a SendNotificationRequest. The HANDLER for that request does
-        // the actual I/O.
+        // → "Order Received" email to the buyer. ToRequest is a static pure-function
+        // translator — the event shape maps to a SendNotificationRequest.
+        // SendNotificationHandler does the actual I/O.
         var buyerId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
         var @event = new OrderPlacedEvent
@@ -22,15 +21,15 @@ public class NotifyBuyerHandlerTests
             OrderId = orderId,
             BuyerId = buyerId,
             PlacedAt = DateTime.UtcNow,
-            TotalAmount = 100m,
-            Currency = "USD",
+            TotalAmount = 1234.5m,
+            Currency = "EUR",
             Lines = []
         };
 
         // ACT — Pure function: same input → same output.
-        var result = NotifyBuyerHandler.Handle(@event);
+        var result = NotifyBuyerHandler.ToRequest(@event);
 
-        // ASSERT — Four invariants:
+        // ASSERT — Five invariants:
         //  1) RecipientId is the BUYER (not the order, not the seller) — defends against
         //     a refactor that confuses recipient identity.
         //  2) Subject is the canonical string (UIs/email clients may filter on it).
@@ -39,10 +38,12 @@ public class NotifyBuyerHandlerTests
         //     is wired up).
         //  4) Body contains the orderId so the buyer can correlate "which order is this
         //     email about."
+        //  5) The total has the order's own currency. The "C" format printed "¤1,234.50",
+        //     because a container has no language settings that name a currency.
         result.RecipientId.Should().Be(buyerId);
         result.Subject.Should().Be("Order Received");
         result.RecipientEmail.Should().Contain(buyerId.ToString("N"));
-        result.Body.Should().Contain(orderId.ToString());
+        result.Body.Should().Contain(orderId.ToString()).And.Contain("Total: 1,234.50 EUR");
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public class NotifyBuyerHandlerTests
         };
 
         // ACT — Call the static translator.
-        var result = NotifyBuyerHandler.Handle(@event);
+        var result = NotifyBuyerHandler.ToRequest(@event);
 
         // ASSERT — Two invariants:
         //  1) Subject is the canonical string.
@@ -92,7 +93,7 @@ public class NotifyBuyerHandlerTests
         };
 
         // ACT — Call the static translator.
-        var result = NotifyBuyerHandler.Handle(@event);
+        var result = NotifyBuyerHandler.ToRequest(@event);
 
         // ASSERT — Four invariants:
         //  1) RecipientId is the BUYER, not the OrderId. The event used to lack BuyerId
