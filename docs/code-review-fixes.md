@@ -57,7 +57,7 @@ A `StubRecipientResolver` is registered in infrastructure for development. In pr
 - `NotificationService/Features/OrderPlacedNotificationHandler.cs` -- uses `IRecipientResolver`
 - `NotificationService/Features/ShipmentDispatchedNotificationHandler.cs` -- uses `IRecipientResolver`
 
-> **Superseded:** the `IRecipientResolver` abstraction was later removed, and the event handlers were merged into `NotificationService/Features/NotificationEventHandlers.cs`.
+> **Superseded:** the `IRecipientResolver` abstraction was later removed, and the event handlers were merged into `NotificationService/Features/NotifyBuyerHandler.cs`.
 
 ---
 

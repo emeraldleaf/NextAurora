@@ -274,7 +274,7 @@ NextAurora/
     Endpoints/
     Program.cs
   NotificationService/        # VSA — smallest service, stateless
-    Features/                     # SendNotification.cs (record + port + handler), NotificationEventHandlers.cs
+    Features/                     # SendNotification.cs (record + port + handler), NotifyBuyerHandler.cs
     Infrastructure/               # ConsoleNotificationSender, DI
     Program.cs
   frontend/                   # React SPA storefront (Vite; see frontend/CLAUDE.md)

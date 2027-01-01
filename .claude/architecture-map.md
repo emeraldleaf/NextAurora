@@ -54,14 +54,14 @@ PlaceOrder (HTTP POST → OrderService)
             │               │       │
             │               │       └─→ ShipmentDispatchedEvent
             │               │               ├─→ OrderService consumes (ShipmentDispatchedHandler → mark Order shipped)
-            │               │               └─→ NotificationService consumes (NotificationEventHandlers)
-            │               └─→ NotificationService consumes (NotificationEventHandlers)
+            │               │               └─→ NotificationService consumes (NotifyBuyerHandler)
+            │               └─→ NotificationService receives and ignores (no handler, on purpose)
             │
             ├─→ PaymentFailedEvent (on payment decline)
             │       ├─→ OrderService consumes (PaymentFailedHandler → mark Order failed)
-            │       └─→ NotificationService consumes
+            │       └─→ NotificationService consumes (NotifyBuyerHandler)
             │
-            └─→ NotificationService consumes (NotificationEventHandlers)
+            └─→ NotificationService consumes (NotifyBuyerHandler)
 ```
 
 Every publisher uses Wolverine's transactional outbox: the aggregate write and the event
