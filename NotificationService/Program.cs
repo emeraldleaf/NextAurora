@@ -5,6 +5,7 @@ using NotificationService.Features;
 using NotificationService.Infrastructure;
 using Scalar.AspNetCore;
 using Wolverine;
+using Wolverine.ErrorHandling;
 using Wolverine.RabbitMQ;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +38,13 @@ builder.Host.UseWolverine(opts =>
     opts.ListenToRabbitQueue(MessagingQueues.NotifyOrders).ProcessInline();
     opts.ListenToRabbitQueue(MessagingQueues.NotifyPayments).ProcessInline();
     opts.ListenToRabbitQueue(MessagingQueues.NotifyShipping).ProcessInline();
+
+    // A failed send is tried again after 1, 5 and 15 seconds, enough for a short outage of the mail
+    // provider. The pauses hold up the queue, which is fine here: nobody waits for a notification,
+    // and the next one would fail too. After that the event moves to RabbitMQ's
+    // wolverine-dead-letter-queue. A bad address goes there at once, because it stays bad.
+    opts.OnException<ArgumentException>().MoveToErrorQueue();
+    opts.OnAnyException().RetryWithCooldown(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15));
 
     // Single-project assembly — Wolverine auto-discovers handlers from the entry assembly,
     // so no explicit IncludeAssembly call is needed.

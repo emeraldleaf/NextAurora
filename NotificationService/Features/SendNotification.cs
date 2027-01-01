@@ -36,11 +36,10 @@ public interface INotificationSender
 }
 
 /// <summary>
-/// Single point of egress for notifications. Every <see cref="SendNotificationRequest"/> —
-/// cascaded in-process by the event handlers, which return it and let Wolverine dispatch the
-/// return value — lands here. Validates the email shape, delivers via
-/// <see cref="INotificationSender"/>, increments the metric, and re-throws so Wolverine can
-/// retry on transient failures.
+/// Single point of egress for notifications: <see cref="NotifyBuyerHandler"/> sends every
+/// <see cref="SendNotificationRequest"/> through here. Validates the email shape, delivers via
+/// <see cref="INotificationSender"/>, increments the metric, and re-throws, so that the event
+/// fails and Wolverine tries it again (the rules are in Program.cs).
 /// </summary>
 public partial class SendNotificationHandler(
     INotificationSender sender,
@@ -72,8 +71,8 @@ public partial class SendNotificationHandler(
         }
         catch (Exception ex)
         {
-            // Log and re-throw: the retry happens at the Wolverine layer; we just record the
-            // attempt's failure. Without re-throwing, retries wouldn't fire.
+            // Log and re-throw: Program.cs tells Wolverine when to try again; we just record the
+            // attempt's failure. Without re-throwing, the event would count as done.
             LogNotificationFailed(logger, ex, request.RecipientEmail);
             throw;
         }
