@@ -223,6 +223,7 @@ opts.Policies.UseDurableOutboxOnAllSendingEndpoints();          // outgoing mess
 opts.Policies.UseDurableLocalQueues();                          // (Payment, Shipping) steps handed to itself → stored too
 opts.Policies.LogMessageStarting(LogLevel.Information);         // handler logs
 opts.AddConcurrencyRetry();                                     // retry DbUpdateConcurrencyException
+opts.AddTransientFailureRetry();                                // (Order, Payment, Shipping) retry other errors later, not ArgumentException
 ```
 
 Tier-1 detail: validation runs *before* `ContextPropagationMiddleware`, so 400s for invalid commands don't open a logger scope (and don't add noise to the trace). The handler only ever sees valid messages with a correlation ID already restored from the inbound transport.
@@ -405,7 +406,7 @@ opts.ListenToRabbitQueue("payment-orders");
 
 Wolverine's `AutoProvision()` declares the exchanges, queues, and bindings against the live broker at each service's startup (gated by `Wolverine:AutoProvision` — default on; off in integration tests, which stub the transport). Wolverine then discovers handler classes for the message types and dispatches each incoming envelope to the right one. The pipeline around each consumer is the same as the HTTP-side one: FluentValidation (rare for events) → `ContextPropagationMiddleware` (restores the correlation/user/session scope from envelope headers) → `AutoApplyTransactions` → handler. Idempotency guards inside handlers (status checks, "already processed" lookups) handle RabbitMQ's at-least-once delivery.
 
-**Retries and DLQ.** `opts.AddConcurrencyRetry()` retries `DbUpdateConcurrencyException` 3 times with 50/100/250ms cooldowns; transient transport failures use Wolverine's defaults. After retries are exhausted, the message goes to the dead-letter queue — inspect it via the RabbitMQ management UI (`:15672`) or the `wolverine.dead_letters` table (metric wiring for DLQ alerting is tracked in #171).
+**Retries and DLQ.** `opts.AddConcurrencyRetry()` retries `DbUpdateConcurrencyException` 3 times with 50/100/250ms cooldowns. For any other error, `opts.AddTransientFailureRetry()` tries a queued message again after 5 seconds, 30 seconds and 2 minutes, so a database restart or a payment provider that doesn't answer delays an order instead of stopping it. The waiting message is kept in the database. An `ArgumentException` isn't retried, because a bad value stays bad. A handler that runs inside an HTTP request isn't repeated by that second rule: the caller gets the error and decides. After retries are exhausted, the message goes to the dead-letter queue — inspect it via the RabbitMQ management UI (`:15672`) or the `wolverine.dead_letters` table (metric wiring for DLQ alerting is tracked in #171).
 
 ---
 

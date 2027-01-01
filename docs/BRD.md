@@ -80,7 +80,7 @@ The system is built as a set of independently deployable microservices to suppor
 | PAY-04 | Failed payments are recorded with failure reason | High | Implemented |
 | PAY-05 | Payment supports multiple currencies | Medium | Implemented (currency field) |
 | PAY-06 | Refund processing | Medium | Domain model ready, workflow not implemented |
-| PAY-07 | Payment retry on transient failures | Low | Not implemented |
+| PAY-07 | Payment retry on transient failures | Low | Implemented (3 retries, after pauses of 5 seconds, 30 seconds and 2 minutes, with the same idempotency key) |
 
 ### 4.4 Shipping & Tracking
 

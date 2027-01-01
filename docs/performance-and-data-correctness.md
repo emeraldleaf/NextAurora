@@ -291,7 +291,7 @@ Without a concurrency token, two concurrent requests reading the same aggregate 
 
 Concrete: imagine two admins open the same product in the SellerPortal at the same time. Admin A changes the price; admin B changes the description. Both submit. Without a token, admin B's write loads the old price (which doesn't include A's change), saves their description, and commits — A's price update is gone, no error, no warning. The DB just has B's version.
 
-This matters more in the saga workflow than in admin UI. The Order aggregate transitions through `Placed → Paid → Shipped → Delivered`, driven by event handlers in different services. If the `PaymentCompletedEvent` and `ShipmentDispatchedEvent` arrive close in time and both handlers read the order, both mutate it, both save — one transition is silently dropped.
+This matters more in the saga workflow than in admin UI. The Order aggregate transitions through `Placed → Paid → Shipped → Delivered`, driven by event handlers in different services. If two events for the same order are handled at the same moment, both handlers read the order, both change it and both save — and one change is silently dropped.
 
 ### What we chose
 
@@ -327,7 +327,7 @@ That convenience method existed in Npgsql 8 and earlier. It was removed in Npgsq
 
 ### Tradeoffs we accepted
 
-- **No concurrency exception handling yet.** With tokens in place, two concurrent updates will surface as `DbUpdateConcurrencyException` from `SaveChanges`. Currently no command handler catches this — it'll bubble up as a 500. Need to either retry, surface 409, or apply a merge strategy. See [open issue: concurrency exception handling](#open-issue-concurrency-exception-handling).
+- **A lost race is an exception, so something has to handle it.** With tokens in place, the second of two concurrent updates gets a `DbUpdateConcurrencyException` from `SaveChanges`. An HTTP caller gets a 409 for it, and a message handler is tried again. See [Resolved: concurrency exception handling](#resolved-concurrency-exception-handling).
 - **Token check fails on every write, even when there's no contention.** This is the entire point — every write does an extra `WHERE xmin = @originalXmin` clause. The cost is one column comparison per UPDATE, negligible.
 - **Idempotent event handlers handle some of this.** Per [docs/architecture.md "Idempotent Event Handling"](architecture.md), event handlers already check entity status before mutating (e.g., `MarkAsPaid()` only works if status is `Placed`). That catches *some* concurrent-update cases (the second handler sees the wrong status and no-ops). But status-based idempotency only protects against the specific transitions you've encoded — it doesn't protect against, e.g., two `UpdateProduct` commands racing to change different fields. Concurrency tokens are the general solution.
 
@@ -817,16 +817,16 @@ public static WolverineOptions AddConcurrencyRetry(this WolverineOptions opts)
 
 Called from each event-publishing service's `Program.cs`: `opts.AddConcurrencyRetry()`. Three retries with increasing cooldown; after exhaustion the message goes to the dead-letter queue, where it shows up on Wolverine's `wolverine-dead-letter-queue` counter (per `architecture.md`).
 
-The status guards in domain methods (`MarkAsPaid()` checks status is `Placed`) handle the "operation no longer valid" case naturally — the retry hits the guard, throws `InvalidOperationException`, and the message is acked rather than DLQ'd (Wolverine treats domain exceptions outside the retry filter as terminal).
+The status check at the start of each handler covers the "operation no longer valid" case: when the order is already past this step, the handler returns and a repeated message ends quietly. An event that comes too early is let through on purpose. The domain method throws, and `AddTransientFailureRetry` tries the event again later.
 
 ### Concrete saga example
 
-`PaymentCompletedEvent` and `ShipmentDispatchedEvent` both arrive while the order is in `Placed`. Both handlers fetch the order, both try to mutate.
+Two copies of `PaymentCompletedEvent` arrive at the same moment, because Payment publishes it again when it is asked about a payment that is already done. Both handlers fetch the order while it is `Placed`, and both mark it as paid.
 
-- One commits first. Order is now in `Paid`, `xmin` advanced.
+- One commits first. The order is now `Paid`, and its `RowVersion` has changed.
 - The other's `SaveChanges` throws `DbUpdateConcurrencyException`.
-- Wolverine catches it, waits 50ms, retries.
-- Retry refetches the order — now in `Paid`. The handler tries `MarkAsShipped()` which checks `Status == Paid` — passes. New write succeeds.
+- Wolverine catches it, waits 50ms, and retries.
+- The retry fetches the order again, sees `Paid`, and returns. Nothing is left to do.
 
 If the retry races again, the cooldown grows (100ms, 250ms). After three failures, DLQ.
 

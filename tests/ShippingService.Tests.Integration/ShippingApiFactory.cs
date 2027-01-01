@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ShippingService.Infrastructure.Data;
 using Testcontainers.PostgreSql;
 using Wolverine;
 using Xunit;
@@ -37,6 +39,9 @@ public sealed class ShippingApiFactory : WebApplicationFactory<Program>, IAsyncL
 {
     private readonly PostgreSqlContainer _postgres =
         new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    /// <summary>Lets a test make the next save of a shipment fail once.</summary>
+    public FailNextSaveInterceptor NextSave { get; } = new();
 
     public async Task InitializeAsync()
     {
@@ -87,6 +92,8 @@ public sealed class ShippingApiFactory : WebApplicationFactory<Program>, IAsyncL
             // GetShipmentByOrder filters by that, which is what the IDOR test asserts.
             services.AddAuthentication(TestAuthHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+
+            services.ConfigureDbContext<ShippingDbContext>(options => options.AddInterceptors(NextSave));
 
             // Disable external RabbitMQ listeners/senders. Saga events the handler publishes route to
             // in-process stubs (still through the outbox + middleware chain).

@@ -384,10 +384,10 @@ public static class Extensions
     ///
     /// <para>
     /// <b>Why retry rather than fail:</b> concurrency conflicts in the saga are *expected* —
-    /// when <c>PaymentCompletedEvent</c> and <c>ShipmentDispatchedEvent</c> arrive at OrderService
-    /// near-simultaneously, both handlers fetch the same order, both try to mutate, one wins.
-    /// The loser's retry refetches the now-updated order; its status guard then either no-ops
-    /// (if the operation became invalid) or applies cleanly. This is the right behavior — not
+    /// when two copies of <c>PaymentCompletedEvent</c> arrive at OrderService at the same moment,
+    /// both handlers fetch the same order, both try to mutate, one wins. The loser's retry
+    /// refetches the now-updated order; its status guard then either no-ops (if the order is
+    /// already past this step) or applies cleanly. This is the right behavior — not
     /// an error — and shouldn't surface as a 5xx.
     /// </para>
     /// <para>
@@ -403,6 +403,41 @@ public static class Extensions
     {
         opts.OnException<DbUpdateConcurrencyException>()
             .RetryWithCooldown(50.Milliseconds(), 100.Milliseconds(), 250.Milliseconds());
+        return opts;
+    }
+
+    /// <summary>
+    /// When a queued message fails for a reason that may pass by itself (the database restarts, the
+    /// payment provider doesn't answer), try it again after 5 seconds, 30 seconds and 2 minutes.
+    /// After that it goes to the dead letters. Without this rule Wolverine tries a message once,
+    /// and the order stops there.
+    ///
+    /// <para>
+    /// <b>Why a scheduled retry and not <c>RetryWithCooldown</c>:</b> our endpoints run their
+    /// handlers inside the HTTP request, through <c>InvokeAsync</c>, and <c>RetryWithCooldown</c>
+    /// repeats those too. Placing an order reserves stock first, so a failed save would reserve it
+    /// again on every attempt. A scheduled retry leaves HTTP requests alone. The waiting message
+    /// is kept in the database, so it survives a restart and doesn't hold up the ones behind it.
+    /// </para>
+    /// <para>
+    /// <b>Why every exception:</b> EF Core reports a short SQL Server error as an
+    /// <see cref="InvalidOperationException"/>, so a list of database exceptions would miss it.
+    /// Only an <see cref="ArgumentException"/> skips the retries: a bad value stays bad.
+    /// </para>
+    /// <para>
+    /// <b>What the handlers must do:</b> be safe to run twice, as they already had to be for
+    /// redeliveries. The payment provider gets the same idempotency key each time, so a second
+    /// attempt doesn't charge twice.
+    /// </para>
+    /// <para>
+    /// Call after <see cref="AddConcurrencyRetry"/>, because the first rule that matches wins. Keep
+    /// the pauses together under the 5 minutes after which PaymentRecoveryJob gives up on a payment.
+    /// </para>
+    /// </summary>
+    public static WolverineOptions AddTransientFailureRetry(this WolverineOptions opts)
+    {
+        opts.OnException<ArgumentException>().MoveToErrorQueue();
+        opts.OnAnyException().ScheduleRetry(5.Seconds(), 30.Seconds(), 2.Minutes());
         return opts;
     }
 

@@ -128,7 +128,7 @@ The exception itself is handled and logged by `GlobalExceptionHandler` in `Servi
 
 ## Dead Letter Queue (DLQ) Handling
 
-When a message handler throws, Wolverine applies the configured error policy (e.g. the `AddConcurrencyRetry` cooldown retries for `DbUpdateConcurrencyException`). A message that exhausts its retries is dead-lettered by Wolverine's RabbitMQ transport to a Wolverine-managed dead-letter queue on the broker.
+When a message handler throws, Wolverine applies the configured error policy (`AddConcurrencyRetry` for `DbUpdateConcurrencyException`, and `AddTransientFailureRetry` for other errors in Order, Payment and Shipping). A message that exhausts its retries is dead-lettered by Wolverine's RabbitMQ transport to a Wolverine-managed dead-letter queue on the broker.
 
 ### The RabbitMQ Topology
 

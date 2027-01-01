@@ -82,6 +82,8 @@ sequenceDiagram
 
 **A crash between the handlers loses nothing.** Both hand-overs, `ProcessPaymentCommand` and `PaymentProcessingRequested`, wait in a local queue, and by then `OrderPlacedEvent` is already marked handled. `UseDurableLocalQueues()` in [Program.cs](../../PaymentService/Program.cs) stores them in the `wolverine` schema, so a restarted service finds the step and runs it. Running it twice is safe: one payment per order, and the gateway call carries an idempotency key.
 
+**A short error delays a payment, it doesn't stop it.** When the database or the provider fails for a moment, `AddTransientFailureRetry()` runs the step again after 5 seconds, 30 seconds and 2 minutes. The worst case is a provider that charges the card and loses the connection before it answers. The next attempt sends the same idempotency key, so a provider that honours the key returns the first charge instead of making a second one ([PaymentProcessingTests](../../tests/PaymentService.Tests.Integration/PaymentProcessingTests.cs), with a stub that does that). The pauses add up to less than the 5 minutes after which `PaymentRecoveryJob` marks a payment Failed.
+
 **Idempotency via existence check + unique index.** The `context.Payments.FirstOrDefaultAsync(p => p.OrderId == orderId)` lookup short-circuits on existing rows for retry/redelivery scenarios. The unique index on `OrderId` in [PaymentDbContext](../../PaymentService/Infrastructure/Data/PaymentDbContext.cs) is the DB backstop if two redeliveries race past the check at the same instant.
 
 ---

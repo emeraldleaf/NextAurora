@@ -690,7 +690,7 @@ So Milan Jovanović's book stack (MediatR + MassTransit) — which was free at t
 4. **Transactional outbox** — entity write + outgoing message commit in the same DB transaction. MediatR doesn't have this at all; MassTransit has it.
 5. **Middleware pipeline** — validation, transactions, logging, retries, our custom context propagation.
 6. **FluentValidation integration** — `opts.UseFluentValidation()` runs validators automatically before handlers.
-7. **Retry policies** — `opts.OnException<DbUpdateConcurrencyException>().RetryWithCooldown(...)`.
+7. **Retry policies** — `opts.OnException<DbUpdateConcurrencyException>().RetryWithCooldown(...)`, and a scheduled retry for other errors of queued messages, except `ArgumentException`, which goes to the dead letters at once. Neither is on by default: without a rule a failing message is tried once.
 
 ### What Wolverine specifically wins over MassTransit (for the distributed part)
 

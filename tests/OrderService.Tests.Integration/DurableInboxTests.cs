@@ -38,7 +38,8 @@ namespace OrderService.Tests.Integration;
 /// lost ack.
 /// </para>
 /// </summary>
-public sealed class DurableInboxTests(OrderApiRabbitFactory factory) : IClassFixture<OrderApiRabbitFactory>
+[Collection(SharedRabbit.Name)]
+public sealed class DurableInboxTests(OrderApiRabbitFactory factory)
 {
     private readonly OrderApiRabbitFactory _factory = factory;
 
