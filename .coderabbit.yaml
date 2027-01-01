@@ -331,18 +331,17 @@ reviews:
     - path: "**/*RecoveryJob*.cs"
       instructions: |
         BackgroundService sweepers + recovery jobs run OUTSIDE Wolverine's handler pipeline,
-        so AutoApplyTransactions does NOT wrap them. The outbox-atomicity trap: PublishAsync
-        stages an envelope to the tracker, but it's only persisted when SaveChangesAsync runs.
-        The current safe form is Wolverine's non-handler outbox: outbox.Enroll(context) →
-        entity work → outbox.PublishAsync(...) → outbox.SaveChangesAndFlushMessagesAsync(ct),
-        which owns the transaction so there is no ordering to get wrong. A hand-rolled
-        BeginTransactionAsync → entity write + publish → Commit *without* an explicit
-        SaveChangesAsync between publish and commit leaves the staged envelope out of
-        wolverine.outgoing_envelopes — event silently dropped, saga stalls.
+        so AutoApplyTransactions does NOT wrap them. The outbox-atomicity trap: an
+        IMessageBus from the container is not part of the DbContext's transaction, so its
+        PublishAsync sends the event at once. The safe form is Wolverine's non-handler outbox:
+        outbox.Enroll(context) → entity work → outbox.PublishAsync(...) →
+        outbox.SaveChangesAndFlushMessagesAsync(ct),
+        which saves the entity and the staged event in one transaction. A transaction opened
+        by hand around an IMessageBus publish is not atomic, whatever the order of the calls:
+        when the save fails, the row rolls back and the event has already been sent.
 
-        Flag any non-handler code path that publishes events outside IDbContextOutbox, or a
-        hand-rolled wrap missing the SaveChangesAsync between publish and commit. Reference:
-        PaymentRecoveryJob.RecoverOneAsync (canonical implementation).
+        Flag any non-handler code path that publishes events outside IDbContextOutbox.
+        Reference: PaymentRecoveryJob.RecoverOneAsync, held by PaymentRecoveryAtomicityTests.
 
         Also: BackgroundService sweepers should create a fresh DI scope per iteration of
         their sweep loop, NOT reuse one scope across the whole sweep — change tracker

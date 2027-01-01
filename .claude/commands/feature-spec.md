@@ -133,8 +133,8 @@ each constraint name the rule + link to the section. Common candidates:
   → CLAUDE.md "Security Requirements → Authorization"
 - **Optimistic concurrency** — token on touched aggregates
   → CLAUDE.md "Performance Rules → Optimistic concurrency"
-- **Outbox atomicity** — if events are published from non-handler code, the
-  `BeginTransactionAsync → SaveChangesAsync → CommitAsync` wrap is required
+- **Outbox atomicity** — if events are published from non-handler code, they
+  go through `IDbContextOutbox`, not through a bus inside a hand-opened transaction
   → CLAUDE.md "Observability & Context Propagation" + the linked deep dive
 - **Required tests** — IDOR-integration test for new scoped endpoints,
   outbox-staging test for non-handler publishers

@@ -22,8 +22,8 @@ namespace PaymentService.Tests.Integration;
 /// <summary>
 /// Proves the transactional-outbox atomicity of the <b>non-handler</b> recovery sweep
 /// (<see cref="PaymentRecoveryJob"/>). The sweeper marks a stale Pending payment Failed and publishes
-/// <see cref="PaymentFailedEvent"/> inside an explicit transaction; if the publish is properly
-/// outbox-staged, a rolled-back commit must dispatch nothing. This is the "outbox-in-non-handler"
+/// <see cref="PaymentFailedEvent"/> through <c>IDbContextOutbox</c>, which saves both in one
+/// transaction, so a rolled-back commit must dispatch nothing. This is the "outbox-in-non-handler"
 /// test CLAUDE.md requires (BackgroundService sweepers / recovery jobs).
 /// </summary>
 public sealed class PaymentRecoveryAtomicityTests(PaymentApiFactory factory) : IClassFixture<PaymentApiFactory>
