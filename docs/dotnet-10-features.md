@@ -14,7 +14,7 @@ Every entry is anchored to a real file. If you can't point at code, you don't ac
 
 **Why**: Before HybridCache, you'd hand-roll L1+L2 with `IMemoryCache` plus your own coordination logic, plus your own stampede protection (usually a `SemaphoreSlim` per key — error-prone). HybridCache replaces ~50 lines of plumbing per cached entity with a one-line `GetOrCreateAsync`.
 
-**Gotcha**: HybridCache 10.x has **no cross-replica L1 backplane**. The dotnet/extensions proposal for one was closed as "not ready for implementation." So when replica A invalidates an entry, replicas B/C keep serving stale L1 values until their local TTL expires. Mitigations: drop L1 TTL to 60s, or migrate to **FusionCache** which has a Redis pub/sub backplane. Documented in [STATUS.md](STATUS.md#if-we-deploy-multi-replica-hybridcache-l1-cross-replica-invalidation).
+**Gotcha**: HybridCache 10.x has **no cross-replica L1 backplane**. The dotnet/extensions proposal for one was closed as "not ready for implementation." So when replica A invalidates an entry, replicas B/C keep serving stale L1 values until their local TTL expires. Mitigations: drop L1 TTL to 60s, or migrate to **FusionCache** which has a Redis pub/sub backplane. Documented in [STATUS.md](STATUS.md#conditional-follow-ups-large-not-active).
 
 **When to use it**: single-replica or sticky-session services. Multi-replica with strong consistency requirements is where FusionCache (with its Redis pub/sub backplane) becomes the right call.
 

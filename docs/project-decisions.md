@@ -6,7 +6,7 @@ This is the reference companion to [docs/ef-core.md](ef-core.md). It walks every
 
 - [1. Overview — what this doc covers](#1-overview--what-this-doc-covers)
 - [2. Architectural style — microservices over modular monolith](#2-architectural-style--microservices-over-modular-monolith)
-- [3. Per-service Clean Architecture (4 layers)](#3-per-service-clean-architecture-4-layers)
+- [3. Per-service shape: Clean Architecture *or* Vertical Slice Architecture](#3-per-service-shape-clean-architecture-or-vertical-slice-architecture)
 - [4. API: Minimal APIs, not Controllers](#4-api-minimal-apis-not-controllers)
 - [5. URL-segment versioning (`/api/v1/...`)](#5-url-segment-versioning-apiv1)
 - [6. OpenAPI + YAML + Scalar UI](#6-openapi--yaml--scalar-ui)

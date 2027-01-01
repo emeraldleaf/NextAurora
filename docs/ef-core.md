@@ -14,8 +14,8 @@ The hard rules summarized at the end of this doc are codified in [CLAUDE.md "Per
 - [6. Migrations](#6-migrations)
 - [7. Read-side: `AsNoTracking` + projection](#7-read-side-asnotracking--projection)
 - [8. Write-side: tracked load → mutate → SaveChanges](#8-write-side-tracked-load--mutate--savechanges)
-- [9. Read/write method split — the hard rule](#9-readwrite-method-split--the-hard-rule)
-- [10. Repository pattern — kept, deliberately](#10-repository-pattern--kept-deliberately)
+- [9. Read/write code-shape split — the hard rule](#9-readwrite-code-shape-split--the-hard-rule)
+- [10. Repository pattern — removed in the simplicity refactor](#10-repository-pattern--removed-in-the-simplicity-refactor)
 - [11. N+1, `Include`, projection, `AsSplitQuery`](#11-n1-include-projection-assplitquery)
 - [12. `AsNoTrackingWithIdentityResolution` — the `Include` trap](#12-asnotrackingwithidentityresolution--the-include-trap)
 - [13. Pagination + ordering](#13-pagination--ordering)
@@ -328,7 +328,7 @@ Each Infrastructure project has:
 
 3. **`Migrations/` folder** — see [§6.2](#62-what-lives-where).
 
-4. **`MigrateDatabaseAsync<TContext>` extension** in [NextAurora.ServiceDefaults/Extensions.cs:452](../NextAurora.ServiceDefaults/Extensions.cs#L452) — opens a scope, resolves the context, calls `Database.MigrateAsync(ct)`. Called from each service's `Program.cs` inside `if (app.Environment.IsDevelopment()) { ... }`.
+4. **`MigrateDatabaseAsync<TContext>` extension** in [NextAurora.ServiceDefaults/Extensions.cs:487](../NextAurora.ServiceDefaults/Extensions.cs#L487) — opens a scope, resolves the context, calls `Database.MigrateAsync(ct)`. Called from each service's `Program.cs` inside `if (app.Environment.IsDevelopment() || isDemoMode) { ... }`.
 
 ### 6.4 Dev round-trip
 
@@ -388,7 +388,7 @@ The right way to back out a migration in production is to **write a new migratio
 
 ### 6.6 Production — *not* in-process
 
-`MigrateDatabaseAsync` is gated on `IsDevelopment()`. **Why never in-process at startup in production:** with multiple replicas behind a load balancer booting at the same time after a deploy:
+`MigrateDatabaseAsync` runs only in Development and in `DemoMode`, where there is one replica of each service. **Why never in-process at startup in production:** with multiple replicas behind a load balancer booting at the same time after a deploy:
 
 - Replica A starts → calls `Migrate()` → acquires the `__EFMigrationsLock` → applies the migration
 - Replicas B, C start simultaneously → also call `Migrate()` → block on the lock, then race when A releases
@@ -404,7 +404,7 @@ dotnet ef database update \
   --connection "$PROD_CATALOG_DB_CONNECTION"
 ```
 
-Then deploy the app image. The pods boot, hit `IsDevelopment() == false`, skip the `MigrateDatabaseAsync` call, and start serving against the already-up-to-date schema.
+Then deploy the app image. The pods boot in neither Development nor `DemoMode`, skip the `MigrateDatabaseAsync` call, and start serving against the already-up-to-date schema.
 
 The tooling for this exists; the CI automation does not yet. Tracked in [GitHub Issues](https://github.com/emeraldleaf/NextAurora/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%2Finfra).
 
@@ -1172,7 +1172,7 @@ A condensed walkthrough of the key EF Core decisions in this codebase, each mapp
 
 ### "Migrations in production?"
 
-> Not in-process. `MigrateDatabaseAsync` is dev-only — gated on `IsDevelopment()`. With multiple replicas behind a load balancer, all replicas would race to apply migrations on startup. Production needs migrations as a separate pre-deploy step before app pods take traffic. Tooling exists; deploy automation doesn't (it's on the open-issues list). Hard rule: migrations are immutable once applied anywhere — including dev. Destructive changes need a multi-step plan: deploy reader code that ignores the column → wait one release → drop the column in a follow-up migration.
+> Not in-process. `MigrateDatabaseAsync` runs only in Development and in the single-replica demo (`DemoMode`). With multiple replicas behind a load balancer, all replicas would race to apply migrations on startup. Production needs migrations as a separate pre-deploy step before app pods take traffic. Tooling exists; deploy automation doesn't (it's on the open-issues list). Hard rule: migrations are immutable once applied anywhere — including dev. Destructive changes need a multi-step plan: deploy reader code that ignores the column → wait one release → drop the column in a follow-up migration.
 
 ### "How do you prevent N+1?"
 
