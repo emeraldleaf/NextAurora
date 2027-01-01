@@ -7,7 +7,7 @@
 
 set -uo pipefail
 
-REPO_ROOT="/Users/joshuadell/NovaCraft"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STATUS="$REPO_ROOT/docs/STATUS.md"
 
 # Silent no-op if STATUS.md is missing (e.g. fresh clone before the doc lands).

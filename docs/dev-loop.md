@@ -203,10 +203,10 @@ This is where most code originates. The tooling here shapes proposed edits
 | [remind-architecture-review.sh](../.claude/scripts/remind-architecture-review.sh) | `PreToolUse` (Bash) | When the command opens a PR (`gh pr create`), surfaces a non-blocking reminder to run the architecture-reviewer agent first for architecturally-significant changes. |
 | [check-file-moves.sh](../.claude/scripts/check-file-moves.sh) | `PostToolUse` (Bash) | After a `git mv` / `git rm`, greps the repo for references to the moved path and surfaces the worklist in the same session, so doc/comment drift is caught the moment it is created. |
 
-Note: `.claude/settings.json` currently registers all five hooks by absolute
-path (`/Users/joshuadell/NovaCraft/.claude/scripts/...`), so the wiring only
-works in a checkout at that exact location — repo-relative paths would be
-portable.
+Note: `.claude/settings.json` registers the hooks through
+`$CLAUDE_PROJECT_DIR`, because Claude Code runs a hook in the current folder, and
+a path relative to the repository is not found after a `cd`. A script that needs
+the repository finds it from its own location, so the hooks work in any checkout.
 
 ### Slash commands ([.claude/commands/](../.claude/commands/))
 | Command | Purpose |

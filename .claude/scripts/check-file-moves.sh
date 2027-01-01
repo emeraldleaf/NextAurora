@@ -17,7 +17,7 @@
 
 set -uo pipefail
 
-REPO_ROOT="/Users/joshuadell/NovaCraft"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 command=$(jq -r '.tool_input.command // ""' 2>/dev/null)
 
