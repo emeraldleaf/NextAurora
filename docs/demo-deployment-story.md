@@ -66,7 +66,7 @@ Important detail discovered late: **the build needed `.editorconfig`** in the bu
 
 **Original plan**: AWS App Runner + RDS Postgres free tier. Built scaffolding (Dockerfile, GitHub Actions workflow with OIDC → ECR push, AWS click-path docs).
 
-**Why we pivoted**: AWS billing rejected the payment method on first-card-attempt with no obvious recourse. Pivoted to **Fly.io** as the primary path. Same Dockerfile, same `DemoMode` flag, same architecture — only the orchestration layer changed. The AWS scaffolding is still in the repo as an alternative at [.github/workflows/deploy-catalog-demo.yml](../.github/workflows/deploy-catalog-demo.yml).
+**Why we pivoted**: AWS billing rejected the payment method on first-card-attempt with no obvious recourse. Pivoted to **Fly.io** as the primary path. Same Dockerfile, same `DemoMode` flag, same architecture — only the orchestration layer changed. The AWS scaffolding stayed in the repo as an alternative until App Runner [closed to new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html); then it was removed ([#67](https://github.com/emeraldleaf/NextAurora/issues/67)).
 
 **Why Fly specifically** (over Railway, Render, etc.):
 - Stripe-based billing (more permissive than AWS for unusual cards)
@@ -292,7 +292,7 @@ Useful when walking someone through the deployment, or as a refresher when you c
 
 1. **"`DemoMode` flag is a deliberate security relaxation."** Production posture (Scalar hidden, OpenAPI hidden, HTTPS redirect on, migrations as separate step) is unchanged because the flag defaults to false. The whole adaptation is gated behind one bool.
 
-2. **"Same Dockerfile deploys to Fly OR AWS — that's the abstraction containers buy you."** We have scaffolding for both providers in the repo. Switching took 15 min when AWS billing didn't work.
+2. **"Same Dockerfile, different host — that's the abstraction containers buy you."** It was written for AWS App Runner. Switching to Fly took 15 min when AWS billing didn't work, and the VPS runs the image from the same file today.
 
 3. **"HybridCache degrades to L1-only when no `cache` connection string is set."** Demonstrates graceful capability degradation — production adds managed Redis, demo runs without it, same code path.
 

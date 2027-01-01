@@ -12,7 +12,7 @@ guardrails*, and *what's verified versus drafted*. It's deliberately specific â€
 | **Claude Code (CLI + IDE)** | Primary drafting assistant. CLAUDE.md is loaded into every conversation. |
 | **CodeRabbit** | Second-pass PR review. Configured in `.coderabbit.yaml` to apply this project's conventions. |
 | **CodeQL** | Static security analysis on PRs + weekly. Configured in `.github/workflows/codeql.yml`. |
-| **Dependabot** | NuGet (weekly, grouped) + Actions (monthly). Configured in `.github/dependabot.yml`. |
+| **Dependabot** | NuGet + Actions (monthly, grouped), security updates at any time. Configured in `.github/dependabot.yml`. |
 | **Roslyn analyzers** | Compile-time: Meziantou, SonarAnalyzer, Roslynator, BannedApiAnalyzers (with `BannedSymbols.txt`). |
 
 ## Guardrails I built into the assistant itself

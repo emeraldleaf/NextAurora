@@ -1,14 +1,21 @@
 # Auto-PRs for package + workflow-action bumps. Groups keep PR volume manageable —
 # minor/patch bumps within a group come as a single PR rather than one per package.
-# Security advisories always come as standalone PRs regardless of grouping.
+# Security advisories always come as standalone PRs regardless of grouping, and do not wait for
+# the schedule (they need "Dependabot security updates" turned on in the repository settings).
+#
+# Merge or close these PRs, do not let them sit: after 90 days in which nobody touched one,
+# GitHub pauses Dependabot for the whole repository, security updates included. That happened
+# here in October 2026.
 version: 2
 updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 5
+      # Monthly: every package PR edits Directory.Packages.props, so each merge puts the others
+      # in conflict. One batch a month is a batch somebody reads.
+      interval: monthly
+    # Above the number of groups below: at the limit, Dependabot opens no further PRs.
+    open-pull-requests-limit: 15
     labels:
       - dependencies
       - nuget
@@ -56,15 +63,28 @@ updates:
           - "NSubstitute"
           - "Bogus"
     # Major-version bumps for packages with known migration surface area are
-    # deferred — Dependabot shouldn't open a weekly PR that breaks every
+    # deferred — Dependabot shouldn't open a routine PR that breaks every
     # integration test until someone has time to read the release notes,
     # restructure code, and verify the saga + outbox + concurrency-retry
     # paths still behave. Add majors back to the ignore list as they ship
     # breaking changes; remove when a dedicated migration PR has landed.
+    #
+    # An ignore by update-types does not hold back security updates: for those, Dependabot reads
+    # only the `versions` of an ignore rule (dependabot-core, config/ignore_condition.rb).
     ignore:
+      # Aspire is bumped by hand. Dependabot raises the Aspire.Hosting.* versions but not the
+      # Aspire.AppHost.Sdk version in NextAurora.AppHost.csproj (an MSBuild SDK, not a package),
+      # and the two must match. #189 was closed for this. A major still gets its PR, as a
+      # reminder. See CLAUDE.md.
+      - dependency-name: "Aspire.*"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+      # NSubstitute 6.0 tightened the nullability of Arg.Is<T> (CS8602, an error here because of
+      # TreatWarningsAsErrors). 5.x works; take 6.x together with the test changes. See #192.
+      - dependency-name: "NSubstitute"
+        update-types: ["version-update:semver-major"]
       # WolverineFx majors are deferred pending a dedicated migration PR — a
       # major can break host startup or the saga/outbox/concurrency paths, and
-      # shouldn't land as an unreviewed weekly bump. The 5→6 migration already
+      # shouldn't land as an unreviewed routine bump. The 5→6 migration already
       # landed (#154; RuntimeCompilation split handled, family on 6.17.3), so
       # this now defers 7.0+. Dependabot still bumps 6.x patches/minors (the
       # `wolverine` group above keeps the whole family in step).
@@ -75,6 +95,14 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 15
     labels:
       - dependencies
       - github-actions
+    groups:
+      # All of these run in one workflow, publish-images.yml, which does not run on PRs. One PR
+      # means one test run by hand (Actions → PUBLISH_IMAGES → Run workflow, on the PR's branch)
+      # and one rebuild of the images after the merge.
+      docker:
+        patterns:
+          - "docker/*"

@@ -6,16 +6,11 @@ One-time setup to get [CatalogService](../CatalogService/) running on a public U
 
 For a narrative walkthrough of the actual deploy session (what we did, why we made each call, dead ends along the way), see [demo-deployment-story.md](demo-deployment-story.md). This doc is the *recipe*; that one is the *story*.
 
-Two paths are documented below — pick one:
+The recipe below deploys it to [Fly.io](#flyio-path): ~15 min to set up, ~$0-$5/mo. The image comes from `Dockerfile.catalog` and runs with `DemoMode=true` against a managed Postgres, at a public HTTPS URL like `https://xxx.fly.dev/scalar/v1`.
 
-| Path | Setup time | Cost | When to pick |
-|---|---|---|---|
-| **[Fly.io](#flyio-path-recommended)** (legacy Catalog-only) | ~15 min | ~$0-$5/mo | Fastest, fewest moving parts, accepts almost any payment method |
-| **[AWS App Runner](#aws-app-runner-path-alternative)** | ~30 min | ~$5/mo (RDS free tier first 12 mo) | If you want the AWS knowledge surface on your walkthrough, and AWS billing accepts your card |
+An AWS App Runner path was documented here too. It never deployed anything, and App Runner has been [closed to new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html) since April 30, 2026, so the path and its workflow were removed ([#67](https://github.com/emeraldleaf/NextAurora/issues/67)).
 
-Both deploy the same artifact (`Dockerfile.catalog`) with `DemoMode=true`, talk to a managed Postgres, and produce a public HTTPS URL like `https://xxx.fly.dev/scalar/v1` or `https://xxx.awsapprunner.com/scalar/v1`.
-
-> **Security note**: both paths deploy with `DemoMode=true`, which surfaces OpenAPI + Scalar in a non-Development environment. That's a deliberate relaxation for the demo — production keeps OpenAPI hidden because the spec is reconnaissance gold. See [project-decisions.md "Why Scalar over Swagger UI"](project-decisions.md#why-scalar-over-swagger-ui).
+> **Security note**: the demo deploys with `DemoMode=true`, which surfaces OpenAPI + Scalar in a non-Development environment. That's a deliberate relaxation for the demo — production keeps OpenAPI hidden because the spec is reconnaissance gold. See [project-decisions.md "Why Scalar over Swagger UI"](project-decisions.md#why-scalar-over-swagger-ui).
 
 ## Backward compatibility — what this does NOT change
 
@@ -27,23 +22,23 @@ The demo scaffolding is fully additive. Local Aspire development, the test suite
 | Redis registration | Unchanged | Aspire's `WithReference(cache)` sets `ConnectionStrings__cache`, so the new conditional still registers `AddStackExchangeRedisCache`. Skipping only triggers when no `cache` conn string is wired at all. |
 | `dotnet build` | Unchanged | Zero new warnings under `TreatWarningsAsErrors`. |
 | Integration tests | Unchanged | Testcontainers provides Redis via the same `ConnectionStrings__cache` path. |
-| Existing CI workflows ([ci.yml](../.github/workflows/ci.yml), [codeql.yml](../.github/workflows/codeql.yml)) | Unchanged | New workflows are `workflow_dispatch` only — never fire on push or PR. |
+| Existing CI workflows ([ci.yml](../.github/workflows/ci.yml), [codeql.yml](../.github/workflows/codeql.yml)) | Unchanged | The Fly deploy workflow is `workflow_dispatch` only — it never fires on push or PR. |
 | Production posture (if/when we deploy real prod) | Unchanged | `DemoMode` defaults to `false`. OpenAPI + Scalar stay hidden. HTTPS redirection stays on. Migrate-on-startup stays off. |
 
 **Watch-out**: if you ever export `ConnectionStrings__catalog-db=<remote-endpoint>` in your local shell, a bare `dotnet run --project CatalogService` would try to talk to the remote DB. This is self-inflicted-only — `dotnet run --project NextAurora.AppHost` overrides connection strings before child processes inherit them, so Aspire-driven local runs are immune.
 
 The [Dockerfile.catalog](../Dockerfile.catalog) and [.dockerignore](../.dockerignore) at the repo root are pure opt-in — Aspire runs the .NET services as `dotnet` processes (only infra deps like Postgres/SQL/Redis/Keycloak/RabbitMQ run in containers), so nothing in the local workflow invokes `docker build`.
 
-## What gets deployed (either path)
+## What gets deployed
 
 - **CatalogService** as a single replica, scale-to-zero when idle
-- **Managed Postgres** for product/stock data (Fly Postgres or AWS RDS depending on path)
+- **Managed Postgres** for product/stock data (Fly Postgres)
 - **No Redis** — HybridCache degrades to L1-only (in-process MemoryCache). Real prod would add a managed Redis for L2.
 - **No RabbitMQ / no other services** — single-service demo. Cross-service choreography (Order → Payment → Shipping saga) doesn't fit a free-tier budget; flag this as a "would need RabbitMQ + ≥2 services" caveat when walking through the deployment.
 
 ---
 
-# Fly.io path (recommended)
+# Fly.io path
 
 ```
 You ──[fly deploy]──> Fly remote builder
@@ -148,7 +143,7 @@ GitHub: **Settings → Secrets and variables → Actions → New repository secr
 
 Future deploys: **Actions → DEPLOY_CATALOG_DEMO_FLY → Run workflow**. See [.github/workflows/deploy-catalog-demo-fly.yml](../.github/workflows/deploy-catalog-demo-fly.yml).
 
-## Tear-down (Fly path)
+## Tear-down
 
 ```bash
 fly apps destroy catalog-api-demo
@@ -159,184 +154,6 @@ The `FLY_API_TOKEN` secret in GitHub can stay (it's app-scoped; destroying the a
 
 ---
 
-# AWS App Runner path (alternative)
-
-Use this path if you want AWS specifically — slower setup, ~$5/mo. Requires a card AWS will accept.
-
-## What gets deployed (AWS specifics)
-
-- **CatalogService** as an App Runner service
-- **RDS Postgres** (`db.t4g.micro`, free tier 12 mo)
-
-## Architecture
-
-```
-GitHub Actions ──[OIDC]──> AWS IAM Role
-        │
-        │ docker build/push
-        ▼
-   Amazon ECR (catalog-api:latest)
-        │
-        │ auto-deploy on push
-        ▼
-   AWS App Runner (catalog-api-demo)
-        │  ┌─ env: DemoMode=true
-        │  └─ env: ConnectionStrings__catalog-db=...
-        ▼
-   AWS RDS Postgres (free tier)
-```
-
-## 1. RDS Postgres (free tier)
-
-Console: **RDS → Create database**
-
-- Engine: **PostgreSQL** (15 or 16 both fine, EF Core driver supports either)
-- Templates: **Free tier**
-- DB instance identifier: `catalog-demo-db`
-- Master username: `catalogadmin`
-- Master password: *(generate, save to a password manager)*
-- Instance class: `db.t4g.micro` (the only free-tier option for PG)
-- Storage: 20 GiB gp3, autoscaling off
-- **Public access: Yes** (App Runner egress can't reach VPC-only RDS without extra wiring; for a demo this is acceptable)
-- VPC security group: create new, name it `catalog-demo-db-sg`
-- Initial database name: `catalog`
-
-After creation:
-- Edit the `catalog-demo-db-sg` security group → inbound rule → **Postgres (5432)** from **Anywhere-IPv4** (or, tighter: only App Runner's egress IPs, but those are dynamic — for a demo, 0.0.0.0/0 + a strong password is the pragmatic call. Delete the database when you're done.)
-- Note the endpoint hostname (e.g. `catalog-demo-db.xxxxx.us-east-1.rds.amazonaws.com`)
-
-## 2. ECR repository
-
-Console: **ECR → Create repository**
-
-- Visibility: **Private**
-- Repository name: `catalog-api`
-- Image tag mutability: **Mutable** (we re-tag `:latest` on every deploy)
-- Scan on push: on (free)
-
-Note the repository URI (e.g. `123456789012.dkr.ecr.us-east-1.amazonaws.com/catalog-api`).
-
-## 3. IAM role for GitHub Actions (OIDC)
-
-Avoids storing long-lived AWS access keys in GitHub secrets — GitHub Actions exchanges an OIDC token for short-lived AWS credentials at runtime.
-
-a. **Add GitHub as an OIDC provider** (one-time per AWS account)
-
-Console: **IAM → Identity providers → Add provider**
-- Provider type: **OpenID Connect**
-- Provider URL: `https://token.actions.githubusercontent.com`
-- Audience: `sts.amazonaws.com`
-
-b. **Create the role**
-
-Console: **IAM → Roles → Create role**
-- Trusted entity: **Web identity** → the provider you just added
-- Audience: `sts.amazonaws.com`
-- GitHub organization: *(your GitHub user/org)*
-- GitHub repository: `NextAurora`
-- Branch: `main` (or leave blank to allow any branch — tighter is better)
-
-Attach a policy with these permissions (inline policy named `catalog-demo-deploy`):
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "EcrAuth",
-      "Effect": "Allow",
-      "Action": ["ecr:GetAuthorizationToken"],
-      "Resource": "*"
-    },
-    {
-      "Sid": "EcrPushPull",
-      "Effect": "Allow",
-      "Action": [
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:BatchGetImage",
-        "ecr:GetDownloadUrlForLayer",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
-        "ecr:CompleteLayerUpload",
-        "ecr:PutImage"
-      ],
-      "Resource": "arn:aws:ecr:us-east-1:*:repository/catalog-api"
-    },
-    {
-      "Sid": "AppRunnerDeploy",
-      "Effect": "Allow",
-      "Action": [
-        "apprunner:ListServices",
-        "apprunner:StartDeployment"
-      ],
-      "Resource": "*"
-    }
-  ]
-}
-```
-
-Role name: `github-actions-catalog-demo`. Copy its ARN.
-
-c. **Add the role ARN as a repo secret**
-
-GitHub: **Settings → Secrets and variables → Actions → New repository secret**
-- Name: `AWS_DEPLOY_ROLE_ARN`
-- Value: the ARN from step b
-
-## 4. App Runner service
-
-This step requires an image already in ECR. Run the workflow once first (it pushes `:latest`), then come back here.
-
-Console: **App Runner → Create service**
-
-- Source: **Container registry → Amazon ECR**
-- Image URI: `123456789012.dkr.ecr.us-east-1.amazonaws.com/catalog-api:latest`
-- Deployment trigger: **Automatic** (App Runner polls ECR for new `:latest` pushes)
-- ECR access role: let App Runner create one (default: `AppRunnerECRAccessRole`)
-- Service name: `catalog-api-demo`
-- CPU: **0.25 vCPU**, Memory: **0.5 GB** (cheapest tier)
-- Port: `8080`
-- **Environment variables**:
-  ```
-  ASPNETCORE_ENVIRONMENT      = Production
-  DemoMode                    = true
-  ConnectionStrings__catalog-db = Host=<RDS endpoint>;Port=5432;Database=catalog;Username=catalogadmin;Password=<from step 1>;SSL Mode=Require;Trust Server Certificate=true
-  ```
-- Health check path: `/health`
-- Auto scaling: minimum 1, maximum 1 (no need to scale a demo)
-
-After creation, App Runner gives you a public HTTPS URL like `https://xxxx.us-east-1.awsapprunner.com`.
-
-## 5. Verify
-
-```bash
-URL=https://<your-app-runner-domain>
-curl -sS $URL/health                  # → "Healthy"
-curl -sS $URL/api/v1/products         # → JSON product list (empty initially)
-open $URL/scalar/v1                   # → Scalar interactive API UI
-```
-
-If `/scalar/v1` 404s, the `DemoMode` env var didn't take — re-check the App Runner config.
-
-## Deploying updates (AWS path)
-
-After the one-time setup, every deploy is one click:
-
-GitHub: **Actions → DEPLOY_CATALOG_DEMO → Run workflow**
-
-The workflow builds, pushes to ECR, and starts an App Runner deployment. ~3-5 min end to end.
-
-## Tear-down (AWS path)
-
-To stop the meter:
-- App Runner → pause or delete the service (delete is irreversible but cheaper than even the pause state)
-- RDS → delete `catalog-demo-db` (uncheck "create final snapshot" if you don't care about the data)
-- ECR → optional, the storage cost is pennies/month
-
-The IAM role and OIDC provider are free to leave in place for next time.
-
----
-
 ## What this deployment demonstrates
 
 Useful when walking someone through the deployment, or as a refresher when you come back to this later.
@@ -344,5 +161,4 @@ Useful when walking someone through the deployment, or as a refresher when you c
 - **"Cheap single-service demo — the full multi-service plan in [full-saga-deployment-plan.md](full-saga-deployment-plan.md) runs the saga over RabbitMQ (same broker as local dev and CI), but that's a multi-service deployment that doesn't fit a free-tier budget."**
 - **"Scalar exposed via a `DemoMode` flag — normally dev-only in `Program.cs` because OpenAPI specs are reconnaissance gold. The flag default is off, so production posture is unchanged."**
 - **"HybridCache degrades to L1-only (in-process MemoryCache) when no `cache` connection string is set — registration is conditional. Real prod would add a managed Redis for L2 and pick up the same code path."**
-- **"Same `Dockerfile.catalog` deploys to either Fly.io or AWS App Runner — the only thing that varies is the orchestration layer, which is exactly the abstraction containers buy you."**
-- **(AWS path only)** **"OIDC instead of long-lived AWS keys in GitHub — short-lived STS credentials only valid for the job's lifetime, scoped via trust policy to this repo + branch."**
+- **"Same `Dockerfile.catalog` runs on Fly.io and on the VPS ([publish-images.yml](../.github/workflows/publish-images.yml)) — the only thing that varies is the orchestration layer, which is exactly the abstraction containers buy you."**
