@@ -161,9 +161,11 @@ Notification). Applying the guide:
 - **Replay: not needed** (no event-sourcing; the hand-rolled `EventLogs` replay
   table was deliberately deleted — any future replay rides Wolverine's own
   message store) → a **queue/topic broker**, not a stream.
-- **Hosting:** Azure Service Bus in dev (Aspire-managed emulator); **RabbitMQ**
-  in the Hetzner + Dokploy deployment (co-located container, no cross-cloud
-  seam) — see [full-saga-deployment-plan.md](full-saga-deployment-plan.md) D3.
+- **Hosting:** one broker for every environment, so that dev matches prod →
+  **RabbitMQ**, which runs as a single container anywhere. Azure Service Bus was
+  evaluated and removed, because its local emulator could not run the saga — see
+  [full-saga-deployment-plan.md](full-saga-deployment-plan.md) D3 for the
+  decision and [deployed-demo.md](deployed-demo.md) for what runs today.
 - **Producer-side gap:** closed by the **Wolverine transactional outbox**.
 - **Duplicates:** handled by **idempotent handlers** (at-least-once delivery).
 - **Redis:** used *only* as the HybridCache L2 tier — **not** for messaging. Its
@@ -174,8 +176,8 @@ Notification). Applying the guide:
 - **Streams:** none. The durable bus + outbox + idempotency stack already
   prevents loss; there's no replay/retention need to justify Kafka/Event Hubs.
 
-Net: **durable pub/sub (ASB dev / RabbitMQ deploy) + transactional outbox +
-idempotent consumers** is the correct shape — it can't lose a message and
+Net: **durable pub/sub (RabbitMQ) + transactional outbox + idempotent
+consumers** is the correct shape — it can't lose a message and
 tolerates the duplicates at-least-once delivery implies. See CLAUDE.md
 "Communication Patterns" for the in-repo rule, including "Durability ≠ replay —
 don't reach for a stream just to avoid losing messages."
