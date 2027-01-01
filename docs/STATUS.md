@@ -2,7 +2,7 @@
 
 > **Read this first when picking up work.** Entry-point doc: where the project is, how to run it, what's source-of-truth where. Keep it short (~100 lines). **Open work lives in [GitHub Issues](https://github.com/emeraldleaf/NextAurora/issues)**, not here.
 
-**Last updated:** 2026-12-31 (package and security updates #252 #272 #289 #293, product search fix #253, Postgres connection caps #254, image build order #274; prior: deployed-demo.md as-built doc #220, README demo GIF #222, architecture diagram refresh #223, legacy Blazor Storefront removed #224, uptime probe + TLS-outage incident record #226, Keycloak post-logout redirect fix #227)
+**Last updated:** 2027-01-01 (diagrams corrected; the CI step "Diagram audit" compares the names in the architecture diagram with the code #308; package and security updates #252 #272 #289 #293, product search fix #253, Postgres connection caps #254, image build order #274; prior: deployed-demo.md as-built doc #220, README demo GIF #222, architecture diagram refresh #223, legacy Blazor Storefront removed #224, uptime probe + TLS-outage incident record #226, Keycloak post-logout redirect fix #227)
 
 ---
 
@@ -46,7 +46,7 @@ The script verifies service liveness, API versioning enforcement, the Keycloak p
 □ Wolverine logs envelope dispatcher start; `wolverine` schema visible in each service DB
 □ POST /api/v1/products with seller token → 201   (need a CategoryId; pick one from DB or seed)
 □ Aspire dashboard Traces tab: Order → Payment → Shipping → Notification spans, one CorrelationId
-□ Mid-saga, query: SELECT TOP 5 * FROM wolverine.outgoing_envelopes ORDER BY received_at DESC
+□ Mid-saga, query: SELECT TOP 5 * FROM wolverine.wolverine_outgoing_envelopes
 ```
 
 ---

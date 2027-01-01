@@ -22,7 +22,7 @@ sequenceDiagram
     participant Ctx as ShippingDbContext<br/>Infrastructure/Data/ShippingDbContext.cs
     participant Agg as Shipment aggregate<br/>Domain/Shipment.cs
     participant Pub as IMessageContext<br/>(Wolverine, method-injected)
-    participant DB as Postgres +<br/>wolverine.outgoing_envelopes
+    participant DB as Postgres +<br/>wolverine.wolverine_outgoing_envelopes
     participant MQ2 as RabbitMQ<br/>(shipping-events fanout exchange)
 
     MQ1->>W: PaymentCompletedEvent

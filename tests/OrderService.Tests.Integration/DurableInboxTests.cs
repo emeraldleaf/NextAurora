@@ -18,7 +18,7 @@ namespace OrderService.Tests.Integration;
 
 /// <summary>
 /// Proves the durable inbox does what the first VPS deploy showed it doing: when the broker hands
-/// the same envelope back a second time, <c>wolverine.incoming_envelopes</c> rejects it before any
+/// the same envelope back a second time, <c>wolverine.wolverine_incoming_envelopes</c> rejects it before any
 /// handler runs. Until this test, that guarantee rested on one production log line and on
 /// <c>UseDurableInboxOnAllListeners()</c> being present in <c>Program.cs</c>; nothing pinned the
 /// two together.
@@ -84,7 +84,7 @@ public sealed class DurableInboxTests(OrderApiRabbitFactory factory)
         new RabbitMqEnvelopeMapper(listener, runtime).MapEnvelopeToOutgoing(envelope, properties);
 
         // ACT 1 — First delivery: the normal path. The durable listener stores the envelope in
-        // wolverine.incoming_envelopes, the handler runs, the order moves to Paid.
+        // wolverine.wolverine_incoming_envelopes, the handler runs, the order moves to Paid.
         await host.TrackActivity()
             .IncludeExternalTransports()
             .Timeout(TimeSpan.FromSeconds(60))

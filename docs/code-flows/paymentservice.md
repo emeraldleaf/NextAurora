@@ -26,7 +26,7 @@ sequenceDiagram
     participant Msg as IMessageContext<br/>(Wolverine, method-injected)
     participant GH as PaymentProcessingRequestedHandler<br/>Features/ProcessPayment.cs<br/>(Gateway handler, Wolverine worker)
     participant GW as IPaymentGateway<br/>Infrastructure/Gateway/<br/>StripePaymentGateway.cs
-    participant DB as SQL Server +<br/>wolverine.outgoing_envelopes
+    participant DB as SQL Server +<br/>wolverine.wolverine_outgoing_envelopes
     participant MQ2 as RabbitMQ<br/>(payment-events fanout exchange)
 
     MQ1->>W1: OrderPlacedEvent
@@ -127,7 +127,7 @@ sequenceDiagram
     participant Ctx as PaymentDbContext
     participant Agg as Payment aggregate
     participant Out as IDbContextOutbox<br/>(Wolverine non-handler outbox)
-    participant DB as SQL Server +<br/>wolverine.outgoing_envelopes
+    participant DB as SQL Server +<br/>wolverine.wolverine_outgoing_envelopes
     participant MQ as RabbitMQ<br/>(payment-events fanout exchange)
 
     loop every SweepInterval (default 60s)

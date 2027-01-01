@@ -88,7 +88,7 @@ A production decision would also weigh licensing cost (Postgres free, SQL Server
 
 ## 3. DbContext: registration, lifetime, thread safety
 
-Registered as **Scoped** in each service's Infrastructure DI module. Scoped = one instance per HTTP request / per Wolverine message dispatch. Example from [CatalogService.Infrastructure/DependencyInjection.cs](../CatalogService/Infrastructure/DependencyInjection.cs):
+Registered as **Scoped** in each service's Infrastructure DI module. Scoped = one instance per HTTP request / per Wolverine message dispatch. Example from [CatalogService/Infrastructure/DependencyInjection.cs](../CatalogService/Infrastructure/DependencyInjection.cs):
 
 ```csharp
 public static IServiceCollection AddCatalogInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -277,7 +277,7 @@ A migration is **idempotent on a given database**: EF checks the history table b
 
 ### 6.2 What lives where
 
-Each Infrastructure project's `Migrations/` folder holds three kinds of files, all committed to git:
+The `Migrations/` folder in each service's `Infrastructure/` holds three kinds of files, all committed to git:
 
 ```
 20260503040949_InitialCreate.cs              ← the migration: Up() applies, Down() reverts
@@ -305,7 +305,7 @@ Every `Migrate()` call: read this table → find entries in `Migrations/` that a
 
 ### 6.3 The pieces in this repo
 
-Each Infrastructure project has:
+Each service with a database has:
 
 1. **`Microsoft.EntityFrameworkCore.Design` package** with `PrivateAssets="all"` — build-time only, never shipped at runtime.
 2. **`IDesignTimeDbContextFactory<T>` implementation** so `dotnet ef` can construct a context outside the running app. Example: [CatalogDbContextFactory.cs](../CatalogService/Infrastructure/Data/CatalogDbContextFactory.cs):
@@ -390,9 +390,11 @@ The right way to back out a migration in production is to **write a new migratio
 
 `MigrateDatabaseAsync` runs only in Development and in `DemoMode`, where there is one replica of each service. **Why never in-process at startup in production:** with multiple replicas behind a load balancer booting at the same time after a deploy:
 
-- Replica A starts → calls `Migrate()` → acquires the `__EFMigrationsLock` → applies the migration
-- Replicas B, C start simultaneously → also call `Migrate()` → block on the lock, then race when A releases
-- Outcome: at best, B and C block startup for the duration of the migration; at worst, one of them sees the history table mid-update and crashes with conflicts. Pods restart-loop, ops gets paged.
+- **SQL Server:** one replica takes EF Core's lock (`__EFMigrationsLock`) for the whole run. The others wait, then find nothing left to do.
+- **PostgreSQL:** the lock is a `LOCK TABLE` on the history table, so it ends with each migration's transaction, and every replica reads the list of pending migrations only once. With one pending migration that runs in a transaction (the default), that is safe. With two or more, a replica gets in between, and another one repeats a migration that is already applied and crashes at startup (`duplicate key`, `column already exists`). The schema still ends up complete.
+- **Both:** the app's database account needs the right to change the schema, nobody reads the SQL before it runs, and replicas of the old version keep running against the new schema.
+
+Measured with EF Core 10.0.16 and Npgsql 10.0.4: five `MigrateAsync` calls at once on an empty database, four rounds per service. Catalog and Shipping (PostgreSQL, two migrations each) lost one replica in every round; Order and Payment (SQL Server) lost none. Microsoft's page says that the lock protects against several instances migrating at once ([Migration locking](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying#migration-locking)); on PostgreSQL that holds for one pending migration, as long as it runs in a transaction.
 
 **Production needs migrations as a separate pre-deploy step** before app pods receive traffic:
 
@@ -844,7 +846,7 @@ await context.Orders.AddAsync(order, cancellationToken);
 
 var @event = new OrderPlacedEvent { /* ... */ };
 
-// PUBLISH BEFORE SAVE — messageContext stages this to wolverine.outgoing_envelopes;
+// PUBLISH BEFORE SAVE — messageContext stages this to wolverine.wolverine_outgoing_envelopes;
 // SaveChangesAsync then flushes the Order row AND the staged envelope in the
 // SAME DB transaction.
 await messageContext.PublishAsync(@event);
@@ -852,7 +854,7 @@ await context.SaveChangesAsync(cancellationToken);
 return order.Id;
 ```
 
-After the handler returns: the transaction commits, both rows persist atomically, a background dispatcher reads from `wolverine.outgoing_envelopes` and sends to RabbitMQ.
+After the handler returns: the transaction commits, both rows persist atomically, a background dispatcher reads from `wolverine.wolverine_outgoing_envelopes` and sends to RabbitMQ.
 
 ### 15.4 Failure modes — all handled
 
@@ -1144,7 +1146,7 @@ A condensed walkthrough of the key EF Core decisions in this codebase, each mapp
 
 ### "How do you handle the dual-write problem?"
 
-> Wolverine's transactional outbox. The entity write and the outgoing message persist to a `wolverine` schema in the same DB, in the same EF transaction. After the handler returns, both commit together — neither happens without the other. A background dispatcher reads from `wolverine.outgoing_envelopes` and sends to RabbitMQ with retry. So "order saved but event lost" can't happen.
+> Wolverine's transactional outbox. The entity write and the outgoing message persist to a `wolverine` schema in the same DB, in the same EF transaction. After the handler returns, both commit together — neither happens without the other. A background dispatcher reads from `wolverine.wolverine_outgoing_envelopes` and sends to RabbitMQ with retry. So "order saved but event lost" can't happen.
 
 ### "Repository pattern over EF Core — isn't that redundant?"
 
@@ -1172,7 +1174,7 @@ A condensed walkthrough of the key EF Core decisions in this codebase, each mapp
 
 ### "Migrations in production?"
 
-> Not in-process. `MigrateDatabaseAsync` runs only in Development and in the single-replica demo (`DemoMode`). With multiple replicas behind a load balancer, all replicas would race to apply migrations on startup. Production needs migrations as a separate pre-deploy step before app pods take traffic. Tooling exists; deploy automation doesn't (it's on the open-issues list). Hard rule: migrations are immutable once applied anywhere — including dev. Destructive changes need a multi-step plan: deploy reader code that ignores the column → wait one release → drop the column in a follow-up migration.
+> Not in-process. `MigrateDatabaseAsync` runs only in Development and in the single-replica demo (`DemoMode`). When several replicas start at once on PostgreSQL with two or more pending migrations, one of them repeats a migration and crashes ([§6.6](#66-production--not-in-process)). Production needs migrations as a separate pre-deploy step before app pods take traffic. Tooling exists; deploy automation doesn't (it's on the open-issues list). Hard rule: migrations are immutable once applied anywhere — including dev. Destructive changes need a multi-step plan: deploy reader code that ignores the column → wait one release → drop the column in a follow-up migration.
 
 ### "How do you prevent N+1?"
 

@@ -8,9 +8,9 @@
 
 | Table | What it holds |
 |---|---|
-| `wolverine.outgoing_envelopes` | Messages staged in a DB transaction but not yet flushed to the broker. The "in-flight" queue. |
-| `wolverine.incoming_envelopes` | Inbox: deduplication record for received messages. |
-| `wolverine.dead_letters` | Messages that exhausted retries and are no longer being processed. |
+| `wolverine.wolverine_outgoing_envelopes` | Messages staged in a DB transaction but not yet flushed to the broker. The "in-flight" queue. |
+| `wolverine.wolverine_incoming_envelopes` | Inbox: deduplication record for received messages. |
+| `wolverine.wolverine_dead_letters` | Messages that exhausted retries and are no longer being processed. |
 
 The schema is auto-created on app startup via `builder.Services.AddResourceSetupOnStartup()`.
 
@@ -18,33 +18,43 @@ The schema is auto-created on app startup via `builder.Services.AddResourceSetup
 
 Aspire spins up the databases as containers, so you can connect with any client. Connection strings appear in the Aspire dashboard's Resources tab.
 
-**Postgres services** (Catalog, Shipping):
+**PostgreSQL** (Shipping):
 
 ```sql
--- What's staged but not yet sent?
-SELECT id, message_type, attempts, scheduled_time
-FROM wolverine.outgoing_envelopes
-ORDER BY id DESC LIMIT 50;
+-- Saved, but not sent yet?
+SELECT id, message_type, destination, attempts
+FROM wolverine.wolverine_outgoing_envelopes
+LIMIT 50;
 
--- What got DLQd?
-SELECT id, message_type, exception_type, exception_message
-FROM wolverine.dead_letters
-ORDER BY id DESC LIMIT 50;
+-- Waiting for a retry, or for its turn in a local queue?
+SELECT id, message_type, status, attempts, execution_time
+FROM wolverine.wolverine_incoming_envelopes
+WHERE status <> 'Handled'
+LIMIT 50;
+
+-- Given up?
+SELECT id, message_type, exception_type, exception_message, sent_at
+FROM wolverine.wolverine_dead_letters
+ORDER BY sent_at DESC
+LIMIT 50;
 ```
 
-**SQL Server services** (Order, Payment): same tables, identical shape, accessed via Microsoft.Data.SqlClient or sqlcmd.
+**SQL Server** (Order, Payment) has the same tables and columns. Write `SELECT TOP 50 ...` and leave out the `LIMIT`. Catalog publishes no events and has no such schema.
 
-A non-empty `outgoing_envelopes` for more than a few seconds usually means the bus dispatcher is wedged — check the service logs and Aspire dashboard for transport errors. A growing `dead_letters` count is a real correctness signal: the same messages are failing past their retry budget.
+Rows that stay in `wolverine_outgoing_envelopes` for more than a few seconds usually mean that RabbitMQ can't be reached: look for transport errors in the service's log and in the Aspire dashboard. Rows in `wolverine_dead_letters` are messages that failed on every attempt, so an order stopped there.
 
 ## Programmatic access via IMessageStore
 
 For tooling, scripts, and any future operator UI: use Wolverine's `IMessageStore` API rather than querying the schema directly. It's the supported abstraction and survives schema migrations.
 
 ```csharp
-public class OutboxInspector(IMessageStore store)
+public class MessageCounts(IMessageStore store)
 {
-    public async Task<IReadOnlyList<Envelope>> GetPendingAsync(CancellationToken ct) =>
-        await store.Outbox.LoadOutgoingAsync();
+    public async Task<string> ReadAsync()
+    {
+        var counts = await store.Admin.FetchCountsAsync();
+        return $"to send: {counts.Outgoing}, waiting for a retry: {counts.Scheduled}, given up: {counts.DeadLetter}";
+    }
 }
 ```
 

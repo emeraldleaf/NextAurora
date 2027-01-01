@@ -220,7 +220,7 @@ else
         ORDER_ID=$(json_key /tmp/smoke_body id)
         pass "POST /api/v1/orders → 202 (orderId=$ORDER_ID)"
         info "Inspect Aspire dashboard → Traces tab to see the saga walk through"
-        info "Verify outbox manually: SELECT TOP 5 * FROM wolverine.outgoing_envelopes ORDER BY received_at DESC"
+        info "Verify outbox manually: SELECT TOP 5 * FROM wolverine.wolverine_outgoing_envelopes"
     else
         fail "POST /api/v1/orders → $code"
         echo "${DIM}Response body:${RESET}"

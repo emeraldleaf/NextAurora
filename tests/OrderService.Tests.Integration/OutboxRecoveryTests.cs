@@ -13,7 +13,7 @@ namespace OrderService.Tests.Integration;
 /// <summary>
 /// The crash half of the transactional-outbox guarantee. <see cref="OrderSagaTests"/> proves the
 /// commit half (a rolled-back transaction discards the staged envelope, nothing leaks). This proves
-/// the other direction: an envelope that WAS committed to <c>wolverine.outgoing_envelopes</c> but
+/// the other direction: an envelope that WAS committed to <c>wolverine.wolverine_outgoing_envelopes</c> but
 /// never dispatched — the process died between the commit and the sender's turn — is found and
 /// forwarded by Wolverine's durability agent under the app's own configuration
 /// (<c>PersistMessagesWithSqlServer</c>, <c>UseDurableOutboxOnAllSendingEndpoints</c>, default

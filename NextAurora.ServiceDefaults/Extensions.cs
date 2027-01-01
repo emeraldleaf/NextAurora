@@ -296,7 +296,7 @@ public static class Extensions
     /// </para>
     /// <para>
     /// <b>Why <c>AssumeDefaultVersionWhenUnspecified = false</c>:</b> the version segment is
-    /// required. Hitting <c>/api/products</c> returns 400, not silent v1. This avoids the
+    /// required. <c>/api/products</c> matches no route (404), not silent v1. This avoids the
     /// classic mistake of silently treating un-versioned calls as v1, which makes future v2
     /// migrations a behavior-change debugging nightmare.
     /// </para>
@@ -478,10 +478,10 @@ public static class Extensions
     ///
     /// <para>
     /// <b>Dev/demo-only by convention:</b> this is called inside
-    /// <c>if (app.Environment.IsDevelopment() || isDemoMode)</c> in every DB service's Program.cs. Why not production? With multiple replicas behind a load
-    /// balancer, all replicas would race to apply migrations on startup — the first wins, the
-    /// rest see history-table conflicts. In production, migrations should run as a separate
-    /// pre-deploy step, then app pods start without migration at all.
+    /// <c>if (app.Environment.IsDevelopment() || isDemoMode)</c> in every DB service's Program.cs. Why not production? When several
+    /// replicas start at once on PostgreSQL and two or more migrations are pending, one replica
+    /// repeats a migration that is already applied and crashes (docs/ef-core.md §6.6). In production,
+    /// migrations run as a separate pre-deploy step, then app pods start without migration at all.
     /// </para>
     /// </summary>
     public static async Task MigrateDatabaseAsync<TContext>(this IServiceProvider services, CancellationToken ct = default)

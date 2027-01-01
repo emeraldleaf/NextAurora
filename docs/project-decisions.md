@@ -259,7 +259,7 @@ The "header versioning is more RESTful" argument is academic. URL versioning is 
 
 ### Why the version segment is required (not assumed)
 
-If `AssumeDefaultVersionWhenUnspecified` were `true`, `/api/products` would silently route to v1. **Why we don't:** the day you ship v2 with a behavior change, every un-versioned call out there is now silently hitting v2. That makes the migration a debugging nightmare. Better: require the version, return 400 if missing, force callers to declare what they expect.
+If `AssumeDefaultVersionWhenUnspecified` were `true`, `/api/products` would silently route to v1. **Why we don't:** the day you ship v2 with a behavior change, every un-versioned call out there is now silently hitting v2. That makes the migration a debugging nightmare. Better: require the version, so a call without one matches no route (404) and callers have to say what they expect.
 
 ### How v2 will work
 
@@ -471,14 +471,16 @@ public class PlaceOrderCommandValidator : AbstractValidator<PlaceOrderCommand>
 
 ### The Wolverine pipeline order matters
 
-Validation runs **before** `ContextPropagationMiddleware` opens the logger scope. That way 400 responses for invalid commands don't pollute the logger scope or the trace. The handler only ever sees valid messages with a correlation ID already restored.
+The transaction opens **first**, then `ContextPropagationMiddleware` opens the logger scope, then validation runs, then the handler. When validation fails, the transaction rolls back with nothing written. The handler only ever sees valid messages with a correlation ID already restored.
+
+This is the order in the code Wolverine 6.68.5 generates for `PlaceOrderCommand`. It isn't the order of the lines in `Program.cs`. Catalog has no transaction policy, so there the context comes first and validation second.
 
 CLAUDE.md "Communication Patterns" + the Wolverine config in [Program.cs](../OrderService/Program.cs):
 
 ```csharp
-opts.UseFluentValidation();                  // first — invalid commands rejected
-opts.AddNextAuroraContextPropagation();      // then — logger scope opens
-opts.Policies.AutoApplyTransactions();       // then — handler runs in a transaction
+opts.Policies.AutoApplyTransactions();       // runs first — opens the transaction
+opts.UseFluentValidation();                  // runs third — invalid commands rejected
+opts.AddNextAuroraContextPropagation();      // runs second — logger scope opens
 ```
 
 ### Why three layers (not just one)

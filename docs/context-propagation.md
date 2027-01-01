@@ -139,10 +139,10 @@ Because of the `BeginScope`, **every single log line** produced anywhere inside 
 
 ```
 Request arrives
-    └── FluentValidation (validates the command)
-            └── ContextPropagationMiddleware (opens scope with CorrelationId/UserId/SessionId)
-                    └── YourHandler.Handle()         ← all logs here carry the IDs
-                            └── Repository.SaveAsync()  ← and here too
+    └── ContextPropagationMiddleware (opens scope with CorrelationId/UserId/SessionId)
+            └── FluentValidation (validates the command)  ← logs here carry the IDs
+                    └── YourHandler.HandleAsync()         ← and here
+                            └── context.SaveChangesAsync()  ← and here too
 ```
 
 ---

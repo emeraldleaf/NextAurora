@@ -102,3 +102,16 @@ BeginTransactionAsync.{1,80}Publish.{1,80}CommitAsync
 after .{0,5}publish(Async)?.? and before .{0,5}commit
 transactional wrap.{1,120}staged outbox
 events are published from non-handler code, the$
+
+[wolverine-table-names]
+# Names of Wolverine's tables that never existed: the real ones repeat the prefix inside the schema
+# (wolverine.wolverine_outgoing_envelopes). The runbook's queries failed with "Invalid object name".
+wolverine\.(outgoing|incoming|scheduled)_envelopes
+wolverine\.dead_letters
+
+[wolverine-pipeline-order]
+# Six texts and a diagram said that validation runs first and the transaction opens last. The code that
+# Wolverine generates does it the other way round: transaction, context, validation, handler.
+FluentValidation.{0,25} → .{0,3}ContextPropagation
+validation runs.{1,10}before.{1,10}ContextPropagation
+validation / context propagation / AutoApplyTransactions

@@ -164,7 +164,7 @@ On every *subsequent* boot, `Migrate()` reads `__EFMigrationsHistory`, sees the 
 
 [CLAUDE.md "Performance Rules"](../CLAUDE.md#performance-rules) says: *"Migrations are immutable once applied"*, and the [migrations doc](ef-core.md#6-migrations) is explicit that production should run migrations as a **separate deploy step**, not in-process at app startup. Two reasons:
 
-1. **Multi-replica race**. In production with N replicas behind a load balancer, all N machines start simultaneously, all N call `Migrate()`, all N race to acquire the same advisory lock and apply the same migration. EF Core's `Migrate()` IS safe under this race (it uses a Postgres advisory lock), but the *failed* replicas crashloop or hang waiting on the lock, and the deploy looks broken even when the schema is fine.
+1. **Multi-replica race**. In production with N replicas behind a load balancer, all N machines start simultaneously, all N call `Migrate()`, all N want the same lock. On Postgres that lock ends with each migration, so with two or more pending migrations one machine repeats one that is already applied and crashes ([measured](ef-core.md#66-production--not-in-process)). The deploy looks broken even when the schema is fine.
 2. **Schema changes are riskier than image deploys**. You want them gated behind explicit human review, not "well, the new image happened to also include a destructive migration." Separating the migration step lets you `dotnet ef migrations script` the SQL, eyeball it, run it via CI with idempotent flags, and only THEN roll out the new image.
 
 ### Why it's OK in DemoMode
