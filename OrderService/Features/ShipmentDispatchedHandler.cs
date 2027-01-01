@@ -8,15 +8,14 @@ namespace OrderService.Features;
 /// <summary>
 /// Reacts to <see cref="ShipmentDispatchedEvent"/> — transitions <c>Paid → Shipped</c>. Same
 /// idempotency pattern as <see cref="PaymentCompletedHandler"/>: load, status-guard, mutate,
-/// save. Status guard checks <c>Paid</c> here because shipping only follows successful payment.
+/// save.
 ///
 /// <para>
-/// <b>Saga ordering:</b> we trust the natural ordering: payment must succeed before shipping
-/// can be created (by <c>CreateShipmentHandler</c> in ShippingService, which itself reacts to
-/// <c>PaymentCompletedEvent</c>). If the events somehow arrive out of order at this handler —
-/// extremely unlikely with a single consumer queue per event, but possible after a DLQ replay —
-/// the status guard catches it: an order still in <c>Placed</c> can't go to <c>Shipped</c>, so
-/// we silently skip.
+/// <b>This event can come too early.</b> Payment tells Order and Shipping at the same time, through
+/// two queues. When Order's copy has to be tried again, Shipping is done first and the order is
+/// still <c>Placed</c>. The guard lets that case through on purpose: <c>MarkAsShipped</c> refuses
+/// it, and the retry rule (<c>AddTransientFailureRetry</c>) brings the event back once the payment
+/// is in. Returning early instead would drop it, and the order would stay <c>Paid</c> for good.
 /// </para>
 /// </summary>
 public class ShipmentDispatchedHandler(OrderDbContext context)
@@ -26,7 +25,9 @@ public class ShipmentDispatchedHandler(OrderDbContext context)
         var order = await context.Orders.FirstOrDefaultAsync(o => o.Id == @event.OrderId, cancellationToken);
         if (order is null) return;
 
-        if (order.Status != OrderStatus.Paid) return;
+        // Already shipped, or cancelled or refused: nothing left to do. Placed is not in this list;
+        // see "This event can come too early" above.
+        if (order.Status is not (OrderStatus.Placed or OrderStatus.Paid)) return;
 
         order.MarkAsShipped();
         await context.SaveChangesAsync(cancellationToken);

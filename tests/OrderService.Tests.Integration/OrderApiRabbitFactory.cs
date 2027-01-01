@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using OrderService.Domain;
+using OrderService.Infrastructure.Data;
 using Testcontainers.MsSql;
 using Testcontainers.RabbitMq;
 using Xunit;
@@ -48,6 +50,9 @@ public sealed class OrderApiRabbitFactory : WebApplicationFactory<Program>, IAsy
 
     /// <summary>Every log entry the host emits, for asserting on infrastructure-only behavior.</summary>
     public CapturingLoggerProvider Logs { get; } = new();
+
+    /// <summary>Lets a test make the next save of an order fail once.</summary>
+    public FailNextSaveInterceptor NextSave { get; } = new();
 
     /// <summary>AMQP URI of the live broker, for tests that publish raw messages onto a queue.</summary>
     public string AmqpConnectionString => _rabbit.GetConnectionString();
@@ -95,6 +100,8 @@ public sealed class OrderApiRabbitFactory : WebApplicationFactory<Program>, IAsy
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
 
             services.AddSingleton<ICatalogClient>(Catalog);
+
+            services.ConfigureDbContext<OrderDbContext>(options => options.AddInterceptors(NextSave));
 
             // Capture everything, below the host's configured minimum level — the inbox rejection
             // is the one thing under test that leaves no other trace.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -214,6 +215,48 @@ public sealed class PaymentProcessingTests(PaymentApiFactory factory) : IClassFi
 
         // ASSERT — The message was still in the database, not yet handled, during the call.
         storedDuringTheCall.Should().BeTrue("a step that waits only in memory is lost when the process dies");
+    }
+
+    [Fact]
+    public async Task A_lost_gateway_response_is_tried_again_and_charges_once()
+    {
+        // ARRANGE — The worst short error there is: the provider charges the card, and then the
+        // connection drops before the answer arrives. The stub does what Stripe does with an
+        // idempotency key: a key it has seen gives back the first charge instead of a new one.
+        var orderId = Guid.NewGuid();
+        var chargesByKey = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var calls = 0;
+        _factory.Gateway
+            .ProcessPaymentAsync(Arg.Any<decimal>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var charge = chargesByKey.GetOrAdd(call.ArgAt<string>(2), _ => $"stripe_txn_{Guid.NewGuid():N}");
+                if (Interlocked.Increment(ref calls) == 1)
+                    throw new HttpRequestException("Simulated: charged, but the response was lost.");
+                return Task.FromResult(new PaymentGatewayResult(Success: true, TransactionId: charge));
+            });
+        var host = _factory.Services.GetRequiredService<IHost>();
+
+        // ACT — Publish the command and wait until the payment is no longer Pending. The first
+        // retry comes after about 5 to 10 seconds: the pause, plus the time until Wolverine next
+        // looks for waiting messages.
+        await host.MessageBus().PublishAsync(new ProcessPaymentCommand(orderId, 49.98m, "USD", TestAuthHandler.BuyerId));
+        Payment? payment = null;
+        for (var attempt = 0; attempt < 60 && payment?.Status is null or PaymentStatus.Pending; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await using var scope = _factory.CreateDbScope();
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            payment = await db.Payments.AsNoTracking().SingleOrDefaultAsync(p => p.OrderId == orderId);
+        }
+
+        // ASSERT — Two invariants:
+        //  1) The second attempt completed the payment, with the transaction the first one made.
+        //  2) Both attempts used the same key, so the card was charged once.
+        payment!.Status.Should().Be(PaymentStatus.Completed, "a short error must delay a payment, not stop it");
+        calls.Should().Be(2);
+        chargesByKey.Should().ContainSingle("a retry with a new key would charge the card twice")
+            .Which.Value.Should().Be(payment.ExternalTransactionId);
     }
 
     [Fact]

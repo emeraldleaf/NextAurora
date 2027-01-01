@@ -195,9 +195,9 @@ public class ProcessPaymentHandler(
 /// Stripe call + result publish. This is where the slow work lives. Runs on a Wolverine
 /// worker, not on an HTTP thread.
 ///
-/// <para>Wolverine's retry + throttle policies apply here. A transient Stripe failure can be
-/// retried per the global policies (<c>AddConcurrencyRetry</c> + Wolverine's default
-/// retry handling) without affecting the HTTP path that already returned 202.</para>
+/// <para>When the provider or the database fails for a moment, <c>AddTransientFailureRetry</c>
+/// runs this handler again after a pause. The HTTP request isn't affected: it got its 202 long
+/// before.</para>
 /// </summary>
 public class PaymentProcessingRequestedHandler(
     PaymentDbContext context,

@@ -93,6 +93,7 @@ builder.Host.UseWolverine(opts =>
     opts.AllowHandlerServiceLocation();
     opts.AddNextAuroraContextPropagation();
     opts.AddConcurrencyRetry();
+    opts.AddTransientFailureRetry();
 });
 builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
 builder.Services.AddPaymentInfrastructure(builder.Configuration);

@@ -62,6 +62,7 @@ builder.Host.UseWolverine(opts =>
     opts.AllowHandlerServiceLocation();
     opts.AddNextAuroraContextPropagation();
     opts.AddConcurrencyRetry();
+    opts.AddTransientFailureRetry();
 });
 builder.Services.AddShippingInfrastructure(builder.Configuration);
 builder.Services.AddResourceSetupOnStartup();

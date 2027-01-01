@@ -166,6 +166,45 @@ public sealed class ShippingTests(ShippingApiFactory factory) : IClassFixture<Sh
     }
 
     [Fact]
+    public async Task A_short_database_error_does_not_stop_the_shipment()
+    {
+        // ARRANGE — A paid order, and a database that refuses the next shipment once. The broker
+        // won't send the event again, so without a retry this paid order never ships.
+        var orderId = Guid.NewGuid();
+        var paymentEvent = new PaymentCompletedEvent
+        {
+            PaymentId = Guid.NewGuid(),
+            OrderId = orderId,
+            BuyerId = TestAuthHandler.BuyerId,
+            Amount = 50m,
+            Provider = "stripe-test",
+            CompletedAt = DateTime.UtcNow,
+        };
+        var host = _factory.Services.GetRequiredService<IHost>();
+        _factory.NextSave.FailOnce();
+
+        // ACT — Publish the event and wait for the shipment. The first retry comes after about 5
+        // to 10 seconds: the pause, plus the time until Wolverine next looks for waiting messages.
+        await host.MessageBus().PublishAsync(paymentEvent);
+        var shipments = 0;
+        for (var attempt = 0; attempt < 60 && shipments == 0; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await using var scope = _factory.CreateDbScope();
+            var db = scope.ServiceProvider.GetRequiredService<ShippingDbContext>();
+            shipments = await db.Shipments.AsNoTracking().CountAsync(s => s.OrderId == orderId);
+        }
+
+        // ASSERT — Two invariants:
+        //  1) The save really failed once. Otherwise the shipment was made at the first attempt,
+        //     and this says nothing about retries.
+        //  2) There is exactly one shipment: none means the paid order never ships, two means the
+        //     retry sent the goods twice.
+        _factory.NextSave.Failures.Should().Be(1, "without the error this only tests the normal case");
+        shipments.Should().Be(1, "a short error must delay a shipment, not lose it");
+    }
+
+    [Fact]
     public async Task ShipmentDispatchedEvent_carries_BuyerId_for_recipient_resolution()
     {
         // ARRANGE — Regression guard for issue #99: ShipmentDispatchedEvent used to lack

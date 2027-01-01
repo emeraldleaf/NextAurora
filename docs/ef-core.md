@@ -903,13 +903,13 @@ Called from each event-publishing service's `Program.cs`: `opts.AddConcurrencyRe
 
 ### 16.3 Concrete saga example
 
-`PaymentCompletedEvent` and `ShipmentDispatchedEvent` both arrive while the order is in `Placed`:
+Two copies of `PaymentCompletedEvent` arrive at the same moment, because Payment publishes it again when it is asked about a payment that is already done:
 
 1. Both handlers fetch the order. Both `RowVersion` snapshots are the same.
 2. One commits first. Order is now `Paid`, `RowVersion` bumps.
 3. The other's `SaveChanges` throws `DbUpdateConcurrencyException`.
 4. Wolverine catches, waits 50ms, retries.
-5. Retry refetches — now in `Paid`. Calls `MarkAsShipped()` — status guard passes (Paid → Shipped). Save succeeds.
+5. Retry refetches — now in `Paid`. The status check returns: nothing is left to do.
 
 If it races again: 100ms cooldown. Then 250ms. After three: DLQ.
 

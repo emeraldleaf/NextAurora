@@ -130,7 +130,7 @@ public sealed class OrderSagaTests(OrderApiFactory factory) : IClassFixture<Orde
             .ExecuteAndWaitAsync(_ => postTask = client.PostAsJsonAsync("/api/v1/orders", command));
         var response = await postTask!;
 
-        // ASSERT — Three invariants:
+        // ASSERT — Four invariants:
         //  0) The request failed at the forced SaveChanges (500), NOT earlier (e.g. validation 400).
         //     This pins the test to the interceptor path so 1) and 2) can't pass for the wrong reason.
         //  1) The interceptor fired and the transaction rolled back — no Order row persisted. This
@@ -149,6 +149,12 @@ public sealed class OrderSagaTests(OrderApiFactory factory) : IClassFixture<Orde
 
         session.Sent.MessagesOf<OrderPlacedEvent>().Should().BeEmpty(
             "a rolled-back commit must not leave an OrderPlacedEvent dispatched — the publish must be outbox-staged in the handler transaction, not sent inline");
+
+        //  3) The stock was reserved once. The retry rule is for queued messages only: if it ran
+        //     this handler again inside the request, every attempt would reserve the stock anew.
+        await _factory.Catalog.Received(1).ReserveLinesAsync(
+            Arg.Is<IReadOnlyCollection<CatalogReserveLine>>(lines => lines.Any(l => l.ProductId == productId)),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
