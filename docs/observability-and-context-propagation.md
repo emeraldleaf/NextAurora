@@ -77,10 +77,10 @@ opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
 
 `AutoApplyTransactions` only wraps Wolverine handler chains. Code that runs OUTSIDE a handler (`BackgroundService` sweepers, cron-style recovery jobs, admin endpoints, anything publishing events from a non-handler context) does NOT get the outbox-atomic transaction wrap for free.
 
-The trap: `IMessageBus.PublishAsync(...)` stages an envelope into the `wolverine.outgoing_envelopes` tracker, but **the envelope is only persisted when `SaveChangesAsync` runs after the publish call**. Wolverine's `UseEntityFrameworkCoreTransactions` intercepts `SaveChanges` to bridge the staged envelope into the DB transaction. If your wrapper does `BeginTransactionAsync` → entity write + publish → `Commit` *without an explicit `SaveChangesAsync` between the publish and the commit*, the envelope stays in the tracker, the transaction commits without it, and the event is silently dropped.
+The trap: an `IMessageBus` from the container isn't part of your `DbContext`'s transaction. Since Wolverine 6, its `PublishAsync` sends the event at once, also between opening a transaction and committing it. If the save then fails, the row rolls back and the event is already out: a buyer is told that the payment failed while it is still `Pending`. Calling `SaveChangesAsync` between the publish and the commit doesn't change that. `PaymentRecoveryAtomicityTests` fails for a recovery job written that way.
 
-The canonical safe form is Wolverine's own non-handler outbox, `IDbContextOutbox` — it owns the
-transaction, so there is no hand-rolled wrap to get wrong:
+The safe form is Wolverine's own outbox for code outside a handler, `IDbContextOutbox`. It saves the
+entity and the staged event in one transaction:
 
 ```csharp
 outbox.Enroll(context);                              // bind this DbContext to the outbox
@@ -89,7 +89,7 @@ await outbox.PublishAsync(new PaymentFailedEvent { ... });
 await outbox.SaveChangesAndFlushMessagesAsync(ct);   // entity + staged envelope in ONE tx, then flush
 ```
 
-Reference: [PaymentRecoveryJob.RecoverOneAsync](../PaymentService/Infrastructure/PaymentRecoveryJob.cs) — the canonical implementation. It previously used a hand-rolled `BeginTransactionAsync` → publish → `SaveChangesAsync` → `CommitAsync` wrap (itself replacing a deleted `IPaymentRepository.ExecuteInTransactionAsync`); that shape is correct only if the explicit `SaveChangesAsync` sits between publish and commit, which is exactly the step that silently went missing. When adding a non-handler code path that publishes events, **either** use `IDbContextOutbox` **or** factor the publish back into a Wolverine handler triggered by an internal scheduled message.
+Reference: [PaymentRecoveryJob.RecoverOneAsync](../PaymentService/Infrastructure/PaymentRecoveryJob.cs) — the canonical implementation. Until the move to Wolverine 6 it opened a transaction by hand, which stopped being atomic without any error ([war story](war-story-wolverine6-outbox-atomicity.md)). When adding a non-handler code path that publishes events, **either** use `IDbContextOutbox` **or** factor the publish back into a Wolverine handler triggered by an internal scheduled message.
 
 ## Event Replay
 

@@ -29,9 +29,9 @@ asb[- ](stub|topic|protocol)
 
 [send-notification-queue]
 # Removed in #170 — dead-end wiring. Nothing published SendNotificationCommand and it had no
-# handler; the working path is the in-process Wolverine cascade of the internal
-# SendNotificationRequest. Documenting the queue as publishable was actively harmful (a
-# conforming publisher's message would arrive unhandleable and be discarded).
+# handler. NotifyBuyerHandler sends a notification in the step that takes the event. Documenting
+# the queue as publishable was actively harmful (a conforming publisher's message would arrive
+# unhandleable and be discarded).
 SendNotificationCommand
 send-notification
 
@@ -90,3 +90,15 @@ orderrepository\.
 # Renamed to NotifyBuyerHandler in #296. Wolverine doesn't find a class with this name (it has to
 # end in Handler or Consumer), so the service never sent a notification.
 notificationeventhandlers
+
+[hand-opened-outbox-transaction]
+# The old way to publish an event outside a handler: open a transaction, publish, save, commit. Since
+# Wolverine 6 a bus from the container sends the event at once, so it is out even when the save
+# fails. Three rules still required it long after PaymentRecoveryJob had moved to IDbContextOutbox.
+# The patterns are the old advice itself (publish inside the transaction, save before the commit), so
+# a text about an ordinary transaction passes.
+BeginTransactionAsync.{1,80}Publish.{1,80}CommitAsync
+(without|skipping|lacks|missing).{1,20}SaveChangesAsync.{1,3}between (the )?publish and (the )?commit
+after .{0,5}publish(Async)?.? and before .{0,5}commit
+transactional wrap.{1,120}staged outbox
+events are published from non-handler code, the$

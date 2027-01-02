@@ -94,3 +94,6 @@ notification-event-handlers  CLAUDE.md
 notification-event-handlers  NotificationService/Features/NotifyBuyerHandler.cs
 notification-event-handlers  tests/NotificationService.Tests.Unit/EventDeliveryTests.cs
 notification-event-handlers  .claude/tombstones.txt
+
+# --- hand-opened-outbox-transaction: the list itself.
+hand-opened-outbox-transaction  .claude/tombstones.txt

@@ -197,7 +197,7 @@ try
 {
     // step 1: update aggregate
     await context.SaveChangesAsync(ct);
-    // step 2: write outbox row
+    // step 2: a change that needs the first one saved
     await context.SaveChangesAsync(ct);
     await tx.CommitAsync(ct);
 }
@@ -208,7 +208,7 @@ catch
 }
 ```
 
-**Outbox-relevant:** the entity write and the outbox-row write must commit atomically. Either both happen or neither does. CLAUDE.md mandates this; the mechanism is either (a) save both in one `SaveChanges` call (preferred — EF handles the transaction) or (b) explicit transaction across two `SaveChanges` calls.
+**Outbox-relevant:** the entity write and the outbox-row write must commit atomically. Either both happen or neither does. CLAUDE.md mandates this; the mechanism is Wolverine's outbox, which writes the event's row in the transaction of your save: publish through the `IMessageContext` parameter in a handler, and through `IDbContextOutbox` outside one. An explicit transaction around an `IMessageBus` doesn't include the event.
 
 ### `DbContext` is **not thread-safe**
 
@@ -660,7 +660,7 @@ For EF specifically: enable query logging in dev (`Microsoft.EntityFrameworkCore
 3. **Pagination + size cap** on every list endpoint. Keyset pagination for large offsets.
 4. **Bulk ops use `ExecuteUpdateAsync` / `ExecuteDeleteAsync`** — don't load-mutate-save thousands of rows.
 5. **Optimistic concurrency token** on every aggregate that can be updated by concurrent requests.
-6. **Outbox writes commit in the same transaction** as the entity write — one `SaveChanges` (preferred) or explicit `BeginTransactionAsync`.
+6. **Outbox writes commit in the same transaction** as the entity write — publish through the handler's `IMessageContext`, or through `IDbContextOutbox` outside a handler.
 7. **`DbContext` is not thread-safe** — `Task.WhenAll` parallel queries need `IDbContextFactory<T>`.
 8. **Structured logging templates** with `{Param}` placeholders, not string concatenation.
 9. **Cache invalidation is part of the write path** — same handler that owns the change.
