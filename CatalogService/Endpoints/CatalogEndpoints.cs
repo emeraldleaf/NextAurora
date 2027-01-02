@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CatalogService.Features;
+using NextAurora.ServiceDefaults;
 using Wolverine;
 
 namespace CatalogService.Endpoints;
@@ -62,8 +63,11 @@ public static class CatalogEndpoints
             return Results.Ok(products);
         }).RequireRateLimiting("search");
 
-        // POST /api/v1/products — seller writes. Auth required, plus seller-scope check
-        // mirroring OrderService's buyer-scope pattern: JWT subject must equal command.SellerId.
+        // POST /api/v1/products — seller writes. Two questions, two checks:
+        //  1. May this caller sell at all? The seller role. Every signed-in account has a subject,
+        //     so the check below alone would let a buyer put products in the store.
+        //  2. Is it their own seller id? JWT subject must equal command.SellerId, the same pattern
+        //     as OrderService's buyer-scope check.
         group.MapPost("/", async (CreateProductCommand command, HttpContext context, IMessageBus bus, CancellationToken ct) =>
         {
             var jwtSub = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -72,9 +76,10 @@ public static class CatalogEndpoints
 
             var productId = await bus.InvokeAsync<Guid>(command, ct);
             return Results.Created($"/api/v1/products/{productId}", new { Id = productId });
-        }).RequireAuthorization();
+        }).RequireAuthorization(policy => policy.RequireRole(KeycloakRoles.Seller));
 
-        // PUT /api/v1/products/{id} — seller edit. Two-tier ownership check:
+        // PUT /api/v1/products/{id} — seller edit. The seller role again, then a two-tier
+        // ownership check:
         //  1. Endpoint here: JWT subject must equal command.SellerId (caller can't impersonate
         //     a different seller in the body).
         //  2. Handler: stored product.SellerId must equal command.SellerId (caller can't pair
@@ -95,7 +100,7 @@ public static class CatalogEndpoints
 
             var updated = await bus.InvokeAsync<bool>(command, ct);
             return updated ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization();
+        }).RequireAuthorization(policy => policy.RequireRole(KeycloakRoles.Seller));
     }
 
     // Page numbers always ≥ 1; pageSize clamped to [1, 100] with a default of 50.

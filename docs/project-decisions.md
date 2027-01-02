@@ -330,7 +330,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,          // explicit — auditable posture
             ClockSkew = TimeSpan.FromSeconds(30),     // default 5 min would double a 5-min token's life
             NameClaimType = "preferred_username",
-            RoleClaimType = "realm_access.roles",
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>         // Keycloak nests the roles — see section 8.3
+            {
+                KeycloakRoles.AddRoleClaims(context.Principal, context.SecurityToken);
+                return Task.CompletedTask;
+            },
         };
     });
 ```
@@ -390,15 +397,16 @@ From [OrderEndpoints.cs:32](../OrderService/Endpoints/OrderEndpoints.cs#L32):
 var group = app.MapV1ApiGroup("Orders", "orders").RequireAuthorization();
 ```
 
-From [CatalogEndpoints.cs:70](../CatalogService/Endpoints/CatalogEndpoints.cs#L70):
+From [CatalogEndpoints.cs:71](../CatalogService/Endpoints/CatalogEndpoints.cs#L71):
 
 ```csharp
-// Endpoint-level: GET /products is anonymous, POST requires auth.
-group.MapPost("/", async (CreateProductCommand command, IMessageBus bus, CancellationToken ct) =>
+// Endpoint-level: GET /products is anonymous, POST requires the seller role.
+group.MapPost("/", async (CreateProductCommand command, HttpContext context, IMessageBus bus, CancellationToken ct) =>
 {
+    // ... 403 unless the JWT subject is command.SellerId
     var productId = await bus.InvokeAsync<Guid>(command, ct);
     return Results.Created($"/api/v1/products/{productId}", new { Id = productId });
-}).RequireAuthorization();
+}).RequireAuthorization(policy => policy.RequireRole(KeycloakRoles.Seller));
 ```
 
 ### 8.2 Per-endpoint buyer-scope checks
@@ -420,9 +428,15 @@ group.MapGet("/buyer/{buyerId:guid}", async (Guid buyerId, HttpContext context, 
 
 The JWT principal is an HTTP concept. The Application layer's handlers shouldn't know about `HttpContext`. The endpoint adapts the principal-vs-buyer check before the command crosses the layer boundary — keeps Domain/Application clean.
 
-### What if we needed roles?
+### 8.3 The seller role
 
-We don't today, but the pattern would be `.RequireAuthorization(policy => policy.RequireRole("admin"))` at the endpoint, with role policies registered in `AddServiceDefaults`. The `RoleClaimType = "realm_access.roles"` line in the JWT config means Keycloak's realm roles flow through `User.IsInRole(...)` naturally.
+The scope check asks "is this your own id?". For a product that isn't enough: every signed-in account has an id, so a buyer who names themselves as the seller passes it. Creating and changing products therefore needs the realm role `seller` as well.
+
+Keycloak puts realm roles one level down in the token, `"realm_access": {"roles": ["seller"]}`. .NET turns that into one claim named `realm_access` whose value is the JSON text. This project once set `RoleClaimType = "realm_access.roles"` and this section said that roles would work with it. They didn't: no claim has that name, so `IsInRole` answered no to everyone. Nobody noticed, because no endpoint asked. [KeycloakRoles.cs](../NextAurora.ServiceDefaults/KeycloakRoles.cs) reads the JSON after the token is validated, and [KeycloakRolesTests](../tests/OrderService.Tests.Unit/Application/KeycloakRolesTests.cs) sends signed tokens through the real setup.
+
+**The alternative** is a mapper in Keycloak that writes the roles into a flat claim. It needs the same change in every realm, the running demo's included, and a realm without it fails silently in the same way. Reading the default shape works with any Keycloak realm.
+
+**Why the role is checked in the endpoint's policy and the seller id in its body:** the role is known from the token alone, so ASP.NET Core can refuse before the body is read. The seller id is in the body.
 
 ---
 

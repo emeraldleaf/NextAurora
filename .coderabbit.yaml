@@ -247,7 +247,11 @@ reviews:
       instructions: |
         Every endpoint must use MapV1ApiGroup(tag, name) from NextAurora.ServiceDefaults —
         never hand-roll NewVersionedApi().MapGroup().HasApiVersion() chains. All non-public
-        endpoints get .RequireAuthorization(). All list endpoints paginate (cap 100). All
+        endpoints get .RequireAuthorization(). An endpoint for one kind of user (seller,
+        admin) also needs RequireRole: comparing the JWT sub with an id in the body is true
+        for every account that sends its own id. Flag it when the role or the test with an
+        account that lacks it (403, nothing saved) is missing. Flag an amount, price or
+        status that comes from the request body. All list endpoints paginate (cap 100). All
         error responses go through GlobalExceptionHandler — never expose internal state,
         entity IDs, or stack traces to clients.
 

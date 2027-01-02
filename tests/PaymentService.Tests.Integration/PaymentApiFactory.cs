@@ -95,7 +95,7 @@ public sealed class PaymentApiFactory : WebApplicationFactory<Program>, IAsyncLi
 
         builder.ConfigureTestServices(services =>
         {
-            // Always-succeeds auth so .RequireAuthorization() on /payments/process passes.
+            // Every request is signed in, so a 404 in a test means "no such route", not "no token".
             services.AddAuthentication(TestAuthHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
 

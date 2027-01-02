@@ -80,7 +80,7 @@ sequenceDiagram
     participant DB as Postgres
 
     Seller->>EP: PUT /api/v1/products/{id}<br/>{ ProductId, SellerId, Name, ... }
-    Note over EP: 1. route id == body.ProductId? else 400<br/>2. JWT sub == command.SellerId? else 403<br/>(authentication mismatch, not IDOR)
+    Note over EP: 1. realm role seller? else 403<br/>(policy, before the body is read)<br/>2. route id == body.ProductId? else 400<br/>3. JWT sub == command.SellerId? else 403<br/>(authentication mismatch, not IDOR)
     EP->>Bus: bus.InvokeAsync<bool>(command, ct)
     Bus->>Val: validate command
     Val-->>Bus: ok (or rejected before reaching handler)
@@ -122,6 +122,8 @@ sequenceDiagram
         EP-->>Seller: 204 No Content
     end
 ```
+
+**Role first, then ownership.** The seller role answers "may this caller sell at all?". The seller id can't: every signed-in buyer has an id of their own to put there. See [project-decisions.md §8.3](../project-decisions.md#83-the-seller-role).
 
 **Two-tier ownership check.** The endpoint catches the case where a caller submits SOMEONE ELSE's `SellerId` in the body (403 — that's authentication-mismatch, the caller lied about identity). The handler catches the case where a caller submits THEIR own `SellerId` paired with another seller's product ID (404 — IDOR, anti-enumeration). Both layers are required: each one alone has a bypass.
 
