@@ -47,10 +47,10 @@ Reference: [Extensions.cs `MapDefaultEndpoints`](../NextAurora.ServiceDefaults/E
 
 Order in the Wolverine pipeline:
 
-1. FluentValidation policy (`opts.UseFluentValidation()`) — rejects invalid commands before handlers run
+1. `opts.Policies.AutoApplyTransactions()` — opens the DB transaction for each EF-touching handler chain, so outgoing messages are persisted to the outbox in the same transaction as the entity write
 2. `ContextPropagationMiddleware` — opens logger scope
-3. Handler
-4. `opts.Policies.AutoApplyTransactions()` — wraps each EF-touching handler chain so outgoing messages are persisted to the outbox in the same DB transaction as the entity write
+3. FluentValidation policy (`opts.UseFluentValidation()`) — rejects invalid commands before handlers run
+4. Handler, then `SaveChangesAsync` and the commit
 
 ## Wolverine envelope context extraction
 
@@ -93,4 +93,4 @@ Reference: [PaymentRecoveryJob.RecoverOneAsync](../PaymentService/Infrastructure
 
 ## Event Replay
 
-Replay is handled through Wolverine's own message-store and DLQ tooling. The previous hand-rolled `EventLogs` table and `/admin/events` endpoints were deleted as dead code post-Wolverine — they were only ever populated by replay records of replays. If operator-facing event browsing is needed, build it on top of `IMessageStore` (Wolverine's API) or the `wolverine.outgoing_envelopes` table directly.
+Replay is handled through Wolverine's own message-store and DLQ tooling. The previous hand-rolled `EventLogs` table and `/admin/events` endpoints were deleted as dead code post-Wolverine — they were only ever populated by replay records of replays. If operator-facing event browsing is needed, build it on top of `IMessageStore` (Wolverine's API) or the `wolverine.wolverine_outgoing_envelopes` table directly.

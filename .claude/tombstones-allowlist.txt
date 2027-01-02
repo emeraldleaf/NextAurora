@@ -97,3 +97,9 @@ notification-event-handlers  .claude/tombstones.txt
 
 # --- hand-opened-outbox-transaction: the list itself.
 hand-opened-outbox-transaction  .claude/tombstones.txt
+
+# The list itself names what it forbids.
+wolverine-table-names  .claude/tombstones.txt
+
+# The list itself names what it forbids.
+wolverine-pipeline-order  .claude/tombstones.txt

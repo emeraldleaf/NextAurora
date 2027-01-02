@@ -241,7 +241,7 @@ public class PaymentProcessingRequestedHandler(
             payment.MarkAsCompleted(result.TransactionId);
 
             // Publish-before-save through the enlisted messageContext: the envelope is staged and
-            // flushed to wolverine.outgoing_envelopes on the SaveChanges below — atomically with the
+            // flushed to wolverine.wolverine_outgoing_envelopes on the SaveChanges below — atomically with the
             // MarkAsCompleted mutation. See CLAUDE.md "Outbox atomicity".
             cancellationToken.ThrowIfCancellationRequested();
             await messageContext.PublishAsync(new PaymentCompletedEvent

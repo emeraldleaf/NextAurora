@@ -10,7 +10,7 @@ tests don't — they exercise the seams that only break against the real stack:
 
 | Test | What it proves |
 |---|---|
-| `PlaceOrder_persists_order_and_publishes_OrderPlacedEvent` | The Wolverine middleware chain (FluentValidation → ContextPropagation → AutoApplyTransactions → handler) runs end-to-end, the Order row is committed, and the `OrderPlacedEvent` is published through Wolverine's pipeline (which `UseDurableOutboxOnAllSendingEndpoints` wraps with same-transaction outbox staging). |
+| `PlaceOrder_persists_order_and_publishes_OrderPlacedEvent` | The Wolverine middleware chain (AutoApplyTransactions → ContextPropagation → FluentValidation → handler) runs end-to-end, the Order row is committed, and the `OrderPlacedEvent` is published through Wolverine's pipeline (which `UseDurableOutboxOnAllSendingEndpoints` wraps with same-transaction outbox staging). |
 | `PlaceOrder_does_not_persist_when_catalog_validation_fails` | A failure before the `SaveChanges` leaves no Order row — no partial-state surprise. |
 | `PaymentCompletedEvent_transitions_Placed_to_Paid_and_is_idempotent` | The saga consume-side: the event routes to `PaymentCompletedHandler`, the Order transitions correctly, and a redelivery of the same event no-ops (the application-layer idempotency guard + domain-method guard work over a real DB). |
 | `Order_RowVersion_token_rejects_concurrent_write` | SQL Server's `rowversion` concurrency token actually throws `DbUpdateConcurrencyException` when two scopes race to mutate the same Order. |

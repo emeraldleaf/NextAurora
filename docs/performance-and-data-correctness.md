@@ -126,7 +126,7 @@ See [decision: optimistic concurrency tokens](#decision-optimistic-concurrency-t
 
 **Spec:** the same handler that owns the change owns the invalidation. For domain events that affect cached entities cross-service (e.g., `ProductPriceChanged` invalidating product cache), the event handler invalidates.
 
-**Where it applies:** [CatalogService.Domain.IProductCache](../CatalogService/Domain/IProductCache.cs), backed by `HybridCache` ([HybridProductCache.cs](../CatalogService/Infrastructure/Caching/HybridProductCache.cs)). [GetProductByIdHandler](../CatalogService/Features/GetProductById.cs) reads through it; [UpdateProductHandler](../CatalogService/Features/UpdateProduct.cs) and [ReserveStockHandler](../CatalogService/Features/ReserveStock.cs) call `InvalidateAsync` after their save in the same unit of work. Tag-based invalidation clears L1 (in-process) and L2 (Redis) atomically. Full rationale: [decision: distributed read caching with HybridCache](#decision-distributed-read-caching-with-hybridcache).
+**Where it applies:** [IProductCache](../CatalogService/Domain/IProductCache.cs), backed by `HybridCache` ([HybridProductCache.cs](../CatalogService/Infrastructure/Caching/HybridProductCache.cs)). [GetProductByIdHandler](../CatalogService/Features/GetProductById.cs) reads through it; [UpdateProductHandler](../CatalogService/Features/UpdateProduct.cs) and [ReserveStockHandler](../CatalogService/Features/ReserveStock.cs) call `InvalidateAsync` after their save in the same unit of work. Tag-based invalidation clears L1 (in-process) and L2 (Redis) atomically. Full rationale: [decision: distributed read caching with HybridCache](#decision-distributed-read-caching-with-hybridcache).
 
 ### 13. Migrations are immutable once applied
 
@@ -738,7 +738,7 @@ The `RowVersion` columns on Order/Payment (added during the concurrency-token wo
 
 ### What we set up
 
-- **`Microsoft.EntityFrameworkCore.Design`** package referenced from each `*.Infrastructure` project (and from `CatalogService.Api` directly, since Catalog doesn't transitively pull EF Design via Wolverine like the event-publishing services do).
+- **`Microsoft.EntityFrameworkCore.Design`** package referenced from each service with a database.
 - **`IDesignTimeDbContextFactory<T>`** for each context: [OrderDbContextFactory.cs](../OrderService/Infrastructure/Data/OrderDbContextFactory.cs), [PaymentDbContextFactory.cs](../PaymentService/Infrastructure/Data/PaymentDbContextFactory.cs), [CatalogDbContextFactory.cs](../CatalogService/Infrastructure/Data/CatalogDbContextFactory.cs), [ShippingDbContextFactory.cs](../ShippingService/Infrastructure/Data/ShippingDbContextFactory.cs). Each reads a connection string from `ConnectionStrings__<dbname>` env var with a localhost fallback for design-time use only.
 - **`InitialCreate` migrations** generated for all four services. Concurrency tokens are baked in: `RowVersion` columns for the SQL Server services, `xmin` shadow properties for the Postgres services.
 - **`MigrateDatabaseAsync<T>()`** extension on `IServiceProvider` in [NextAurora.ServiceDefaults](../NextAurora.ServiceDefaults/Extensions.cs) — opens a scope, resolves the context, calls `Database.MigrateAsync`. Called from the `Program.cs` of each service with a database, in Development and in `DemoMode`.
@@ -759,7 +759,7 @@ dotnet ef migrations add AddSomething \
 
 ### Production deployment caveat
 
-`MigrateDatabaseAsync` runs in-process at app startup — fine for dev (single Aspire-managed instance, fresh containers) but unsafe for production with multiple replicas (race on the migration history table; first replica wins, the others may still be running an older version against the new schema).
+`MigrateDatabaseAsync` runs in-process at app startup — fine for dev (single Aspire-managed instance, fresh containers) but unsafe for production with multiple replicas: on PostgreSQL one of them can repeat a migration and crash ([ef-core.md §6.6](ef-core.md#66-production--not-in-process)), and replicas of the old version keep running against the new schema.
 
 For production, migrations should run as a **separate deploy step** before app pods receive traffic. The architecture doc lists this under "Not Yet Implemented" — the tooling now exists, the deploy automation doesn't.
 

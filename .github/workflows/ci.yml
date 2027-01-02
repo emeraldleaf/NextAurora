@@ -213,11 +213,8 @@ jobs:
       # are inline-viewable; .excalidraw files aren't). Catches the case "I added a
       # new diagram source but forgot to render the SVG" and the inverse.
       #
-      # This DOES NOT verify the .svg matches what would be regenerated from the
-      # .excalidraw source — that needs the Playwright/excalidraw rendering pipeline
-      # (see .claude/scripts/rebuild-diagrams.sh). That heavier check belongs in its
-      # own workflow gated on .excalidraw changes; the pair-existence check is the
-      # cheap mechanical floor. See CLAUDE.md "Doc-and-diagram discipline".
+      # This checks only that both files exist. The next step checks what they say. See
+      # CLAUDE.md "Doc-and-diagram discipline".
       - name: Diagram-pair audit — every .excalidraw needs a sibling .svg
         run: |
           fail=0
@@ -236,6 +233,15 @@ jobs:
             fi
           done < <(find docs -maxdepth 2 -type f -name '*.svg' 2>/dev/null || true)
           exit "$fail"
+
+      # Diagram audit: the .svg shows the same text as its source, and the architecture diagram
+      # names the services, queues, events, tables, counters, REST routes and gRPC calls that the code
+      # has, and no others. The architecture diagram went on showing a dropped table and two gRPC
+      # calls nobody makes any more, because nothing compared it with the code.
+      - name: Diagram audit — pictures match their source and the code
+        run: |
+          set -euo pipefail
+          .claude/scripts/check-diagrams.sh
 
       # Tombstone audit: removed identifiers (a deleted transport's API names, queue
       # names, metric names, trace sources) must not survive in docs/comments/config

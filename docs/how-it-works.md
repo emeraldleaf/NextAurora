@@ -201,9 +201,9 @@ Conventions:
 ```
 HTTP endpoint (Minimal API)
   → bus.InvokeAsync(command)             // Wolverine entry point
-    → FluentValidation policy            // rejects invalid input with 400
-    → ContextPropagationMiddleware       // restores correlation/user/session, opens logger scope
     → AutoApplyTransactions              // begins EF transaction for handlers that touch a DbContext
+    → ContextPropagationMiddleware       // restores correlation/user/session, opens logger scope
+    → FluentValidation policy            // rejects invalid input with 400, the transaction rolls back
     → Handler (HandleAsync)
     → Cascading messages staged into outbox (same DB transaction)
     → SaveChanges + commit               // entity write + outbox row commit atomically
@@ -226,7 +226,7 @@ opts.AddConcurrencyRetry();                                     // retry DbUpdat
 opts.AddTransientFailureRetry();                                // (Order, Payment, Shipping) retry other errors later, not ArgumentException
 ```
 
-Tier-1 detail: validation runs *before* `ContextPropagationMiddleware`, so 400s for invalid commands don't open a logger scope (and don't add noise to the trace). The handler only ever sees valid messages with a correlation ID already restored from the inbound transport.
+Tier-1 detail: the pipeline above is the order in the code Wolverine generates, not the order of these lines. Validation runs *after* `ContextPropagationMiddleware`, and when it fails the transaction rolls back with nothing written. The handler only ever sees valid messages with a correlation ID already restored from the inbound transport. Catalog publishes no events and has no transaction policy, so its pipeline starts with the context.
 
 ### Two containers, not one — Wolverine's handler map vs. `IServiceCollection`
 
@@ -345,7 +345,7 @@ await context.SaveChangesAsync(ct);
 OrdersPlaced.Add(1); // OpenTelemetry metric
 ```
 
-**Why `messageContext`, and why before `SaveChangesAsync`** — `opts.Policies.AutoApplyTransactions()` wraps the handler chain in an EF transaction, and `opts.Policies.UseDurableOutboxOnAllSendingEndpoints()` makes Wolverine stage outgoing messages to the `wolverine.outgoing_envelopes` table. Only the method-injected `IMessageContext` is enlisted in that transaction; a constructor-injected `IMessageBus` publishes inline under Wolverine 6, which is the regression [the war story](war-story-wolverine6-outbox-atomicity.md) records. The entity write and the outbox row commit *together*. A background dispatcher then forwards the staged messages to RabbitMQ with retry. This eliminates the dual-write problem (entity saved but event publish crashed, or vice versa). Full rationale: [docs/performance-and-data-correctness.md "Resolved: transactional outbox via Wolverine"](performance-and-data-correctness.md#resolved-transactional-outbox-via-wolverine).
+**Why `messageContext`, and why before `SaveChangesAsync`** — `opts.Policies.AutoApplyTransactions()` wraps the handler chain in an EF transaction, and `opts.Policies.UseDurableOutboxOnAllSendingEndpoints()` makes Wolverine stage outgoing messages to the `wolverine.wolverine_outgoing_envelopes` table. Only the method-injected `IMessageContext` is enlisted in that transaction; a constructor-injected `IMessageBus` publishes inline under Wolverine 6, which is the regression [the war story](war-story-wolverine6-outbox-atomicity.md) records. The entity write and the outbox row commit *together*. A background dispatcher then forwards the staged messages to RabbitMQ with retry. This eliminates the dual-write problem (entity saved but event publish crashed, or vice versa). Full rationale: [docs/performance-and-data-correctness.md "Resolved: transactional outbox via Wolverine"](performance-and-data-correctness.md#resolved-transactional-outbox-via-wolverine).
 
 ### Step 6 — HTTP Response
 
@@ -394,7 +394,7 @@ Aspire resolves `catalog-service` to the running instance automatically — no h
 
 Used for the order fulfillment pipeline where immediate response isn't required. **Wolverine handles everything** — there is no hand-rolled `BasicPublish` call, no `EventingBasicConsumer` callback, no manual `BasicAck` / `BasicNack` logic. Every concern below is configured once in `Program.cs` and the handler code is just a class with `HandleAsync`.
 
-**Publishing.** A handler publishes through its method-injected `IMessageContext` (`messageContext.PublishAsync(@event)`) before `SaveChangesAsync`; a constructor-injected `IMessageBus` is not enlisted under Wolverine 6 and is reserved for fire-and-forget re-publishes with no entity write to bind to. The outbox-aware sending endpoint stages it into `wolverine.outgoing_envelopes` in the same DB transaction as the entity write; a background dispatcher forwards it to RabbitMQ with retry. Each event family publishes to a **fanout exchange** (`order-events`, `payment-events`, `shipping-events`) via `opts.PublishMessage<X>().ToRabbitExchange("order-events")`. Headers (`X-Correlation-Id`, `X-User-Id`, `X-Session-Id`) are stamped onto outgoing envelopes by `OutgoingContextMiddleware` reading from `Activity` baggage — handler code stays clean.
+**Publishing.** A handler publishes through its method-injected `IMessageContext` (`messageContext.PublishAsync(@event)`) before `SaveChangesAsync`; a constructor-injected `IMessageBus` is not enlisted under Wolverine 6 and is reserved for fire-and-forget re-publishes with no entity write to bind to. The outbox-aware sending endpoint stages it into `wolverine.wolverine_outgoing_envelopes` in the same DB transaction as the entity write; a background dispatcher forwards it to RabbitMQ with retry. Each event family publishes to a **fanout exchange** (`order-events`, `payment-events`, `shipping-events`) via `opts.PublishMessage<X>().ToRabbitExchange("order-events")`. Headers (`X-Correlation-Id`, `X-User-Id`, `X-Session-Id`) are stamped onto outgoing envelopes by `OutgoingContextMiddleware` reading from `Activity` baggage — handler code stays clean.
 
 **Consuming.** Each consumer binds its own queue to the fanout exchange and listens to it, declared in `Program.cs`:
 
@@ -404,9 +404,9 @@ rabbit.BindExchange("order-events", ExchangeType.Fanout).ToQueue("payment-orders
 opts.ListenToRabbitQueue("payment-orders");
 ```
 
-Wolverine's `AutoProvision()` declares the exchanges, queues, and bindings against the live broker at each service's startup (gated by `Wolverine:AutoProvision` — default on; off in integration tests, which stub the transport). Wolverine then discovers handler classes for the message types and dispatches each incoming envelope to the right one. The pipeline around each consumer is the same as the HTTP-side one: FluentValidation (rare for events) → `ContextPropagationMiddleware` (restores the correlation/user/session scope from envelope headers) → `AutoApplyTransactions` → handler. Idempotency guards inside handlers (status checks, "already processed" lookups) handle RabbitMQ's at-least-once delivery.
+Wolverine's `AutoProvision()` declares the exchanges, queues, and bindings against the live broker at each service's startup (gated by `Wolverine:AutoProvision` — default on; off in integration tests, which stub the transport). Wolverine then discovers handler classes for the message types and dispatches each incoming envelope to the right one. In Order, Payment and Shipping the pipeline around each consumer starts like the HTTP-side one: `AutoApplyTransactions` → `ContextPropagationMiddleware` (restores the correlation/user/session scope from envelope headers) → handler. Validation only runs for a message that has a validator, and events have none. Notification has no database, so its pipeline is the context and the handler. Idempotency guards inside handlers (status checks, "already processed" lookups) handle RabbitMQ's at-least-once delivery.
 
-**Retries and DLQ.** `opts.AddConcurrencyRetry()` retries `DbUpdateConcurrencyException` 3 times with 50/100/250ms cooldowns. For any other error, `opts.AddTransientFailureRetry()` tries a queued message again after 5 seconds, 30 seconds and 2 minutes, so a database restart or a payment provider that doesn't answer delays an order instead of stopping it. The waiting message is kept in the database. An `ArgumentException` isn't retried, because a bad value stays bad. A handler that runs inside an HTTP request isn't repeated by that second rule: the caller gets the error and decides. After retries are exhausted, the message goes to the dead-letter queue — inspect it via the RabbitMQ management UI (`:15672`) or the `wolverine.dead_letters` table (metric wiring for DLQ alerting is tracked in #171).
+**Retries and DLQ.** `opts.AddConcurrencyRetry()` retries `DbUpdateConcurrencyException` 3 times with 50/100/250ms cooldowns. For any other error, `opts.AddTransientFailureRetry()` tries a queued message again after 5 seconds, 30 seconds and 2 minutes, so a database restart or a payment provider that doesn't answer delays an order instead of stopping it. The waiting message is kept in the database. An `ArgumentException` isn't retried, because a bad value stays bad. A handler that runs inside an HTTP request isn't repeated by that second rule: the caller gets the error and decides. After retries are exhausted, the message goes to the dead-letter queue — inspect it via the RabbitMQ management UI (`:15672`) or the `wolverine.wolverine_dead_letters` table (metric wiring for DLQ alerting is tracked in #171).
 
 ---
 
@@ -665,7 +665,7 @@ All tests in the solution run: a unit-test project per service, four Testcontain
 | Add a new event type | `NextAurora.Contracts/Events/` |
 | Change which events a service publishes | Publish through the handler's method-injected `IMessageContext` before `SaveChangesAsync` — see [Step 5](#step-5--stage-the-event-into-the-outbox) |
 | Change which events a service consumes | Add a handler class for the event in the service's `Features/` folder, plus an `opts.ListenToRabbitQueue(...)` + `rabbit.BindExchange(...).ToQueue(...)` line in `{Service}/Program.cs` |
-| Inspect outgoing events / outbox state | Each event-publishing service's DB has a `wolverine` schema; `outgoing_envelopes` is the staged-but-not-yet-flushed queue, `dead_letters` the DLQ. See [event-replay.md](./event-replay.md) |
+| Inspect outgoing events / outbox state | Each event-publishing service's DB has a `wolverine` schema; `wolverine_outgoing_envelopes` is the staged-but-not-yet-flushed queue, `wolverine_dead_letters` the DLQ. See [event-replay.md](./event-replay.md) |
 | Add a new gRPC method to CatalogService | `CatalogService/Protos/catalog.proto` + `CatalogService/Grpc/CatalogGrpcService.cs` (regenerate clients in OrderService) |
 | Add a cached read query in Catalog | `IProductCache.GetOrLoadAsync(id, factory)` — see [HybridProductCache.cs](../CatalogService/Infrastructure/Caching/HybridProductCache.cs) |
 | Reach for raw SQL via Dapper | `ctx.Database.GetDbConnection()` so it shares the EF transaction — see [Dapper escape hatch](performance-and-data-correctness.md#decision-when-to-reach-past-ef-core-dapper-escape-hatch) |

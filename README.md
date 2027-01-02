@@ -220,7 +220,7 @@ endpoint works from curl.
 
 🔒 = requires JWT Bearer authentication. Pagination params apply to list endpoints (`?page=1&pageSize=50`, server cap 100).
 
-**API versioning:** URL-segment versioning via `Asp.Versioning.Http`. The version is required in the route — `/api/v1/...`. Default version is `1.0`; unversioned URLs (`/api/products`) return 400. Versioned endpoints appear in OpenAPI under group `v1`.
+**API versioning:** URL-segment versioning via `Asp.Versioning.Http`. The version is required in the route — `/api/v1/...`. Default version is `1.0`; unversioned URLs (`/api/products`) match no route and return 404. Versioned endpoints appear in OpenAPI under group `v1`.
 
 ### Catalog Service
 - `GET /api/v1/products?page=&pageSize=` - List products (paginated)
@@ -377,12 +377,12 @@ The project enforces code quality standards from day one:
 
 JWT Bearer authentication is configured in `NextAurora.ServiceDefaults` and applied to every service. Identity is provided by **Keycloak**, which runs as an Aspire-managed container with the `nextaurora-realm` imported from `realms/nextaurora-realm.json`.
 
-- **JWT validation** — issuer, audience, lifetime, and signing all validated via `AddJwtBearer` (`Authentication:Authority` config falls back to `Keycloak:Url`).
+- **JWT validation** — issuer, audience, lifetime, and signing all validated via `AddJwtBearer` (`Authentication:Authority`, or else `Keycloak:AuthServerUrl` + `Keycloak:Realm`, which Aspire sets).
 - **Claim mapping** — `preferred_username` is the name claim, `realm_access.roles` is the role claim.
 - **Endpoint protection** — `.RequireAuthorization()` on every state-changing endpoint and the buyer-scoped read endpoints (Catalog write endpoints, all of `/api/v1/orders`, `/api/v1/payments/process`, all of `/api/v1/shipments`). Public read endpoints (`GET /api/v1/products`) remain anonymous.
 - **Buyer-scope enforcement** — endpoints that operate on a buyer's data (e.g. `GET /api/v1/orders/buyer/{buyerId}`, `POST /api/v1/orders`) verify the JWT `sub` claim matches the route/body buyer ID and return 403 otherwise.
 
-If Keycloak isn't configured (no `Authentication:Authority` and no `Keycloak:Url`), ServiceDefaults registers no-op auth services — `UseAuthentication` doesn't crash, but every `.RequireAuthorization()`-protected endpoint returns 401.
+If Keycloak isn't configured (none of these keys), the service still starts, but there is no scheme that could answer 401: every `.RequireAuthorization()` endpoint throws, and `GlobalExceptionHandler` turns that into a 409.
 
 ## Security & Validation
 
@@ -462,7 +462,7 @@ Six diagrams break the system down — one concept per visual. Each is self-cont
 
 #### Service request lifecycle
 
-Generic write-command lifecycle — every step from HTTP POST → CorrelationIdMiddleware → versioned routing → auth + buyer-scope check → Wolverine pipeline (validation / context propagation / AutoApplyTransactions) → handler → SaveChanges → 201/202. Plus the GlobalExceptionHandler error-routing sidebar.
+Generic write-command lifecycle — every step from HTTP POST → authentication → CorrelationIdMiddleware → versioned routing → authorization + buyer-scope check → Wolverine pipeline (AutoApplyTransactions / context propagation / validation) → handler → SaveChanges → 201/202. Plus the GlobalExceptionHandler error-routing sidebar.
 
 [![Service request lifecycle](docs/service-request-flow.svg)](docs/service-request-flow.svg)
 

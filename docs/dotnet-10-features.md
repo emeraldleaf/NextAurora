@@ -10,7 +10,7 @@ Every entry is anchored to a real file. If you can't point at code, you don't ac
 
 **What it is**: First-party .NET 10 caching abstraction that combines L1 (in-process `IMemoryCache`) and L2 (any `IDistributedCache` — we use Redis) with **stampede protection** baked in. Concurrent misses for the same key fire the factory function once; the other waiters get the result.
 
-**Where**: [CatalogService.Infrastructure/Caching/HybridProductCache.cs](../CatalogService/Infrastructure/Caching/HybridProductCache.cs), wired in [Program.cs](../CatalogService/Program.cs).
+**Where**: [CatalogService/Infrastructure/Caching/HybridProductCache.cs](../CatalogService/Infrastructure/Caching/HybridProductCache.cs), wired in [Program.cs](../CatalogService/Program.cs).
 
 **Why**: Before HybridCache, you'd hand-roll L1+L2 with `IMemoryCache` plus your own coordination logic, plus your own stampede protection (usually a `SemaphoreSlim` per key — error-prone). HybridCache replaces ~50 lines of plumbing per cached entity with a one-line `GetOrCreateAsync`.
 
@@ -47,7 +47,7 @@ app.MapScalarApiReference();                        // /scalar/v1 — interactiv
 **What it is**: Constructor parameters declared on the class declaration itself, in scope for the entire class body. Eliminates the boilerplate of capturing constructor params into fields.
 
 **Where**:
-- [CatalogService.Infrastructure/Data/CatalogDbContext.cs](../CatalogService/Infrastructure/Data/CatalogDbContext.cs#L28) — `public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbContext(options)`
+- [CatalogService/Infrastructure/Data/CatalogDbContext.cs](../CatalogService/Infrastructure/Data/CatalogDbContext.cs#L28) — `public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbContext(options)`
 - [NextAurora.ServiceDefaults/GlobalExceptionHandler.cs](../NextAurora.ServiceDefaults/GlobalExceptionHandler.cs) — `public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler`
 
 **Why**: For DI-heavy classes that just pass parameters through to base or store them as fields, primary constructors save 3-5 lines per class. Especially nice for DbContexts and exception handlers.
@@ -139,9 +139,9 @@ builder.Services.AddRateLimiter(options =>
 
 **`ExecuteUpdateAsync` / `ExecuteDeleteAsync`**: Bulk operations as single SQL statements. Example in [tests](../tests/CatalogService.Tests.Integration/ProductCachingTests.cs#L75): `await db.Products.Where(p => p.Id == productId).ExecuteDeleteAsync();`.
 
-**`xmin` concurrency token (Postgres-specific)**: [CatalogService.Infrastructure/Data/CatalogDbContext.cs:63](../CatalogService/Infrastructure/Data/CatalogDbContext.cs#L63) — shadow property bound to Postgres's system column. EF includes `WHERE xmin = N` on every UPDATE. Second writer's WHERE matches zero rows → `DbUpdateConcurrencyException` → handler returns 409. No schema column needed.
+**`xmin` concurrency token (Postgres-specific)**: [CatalogService/Infrastructure/Data/CatalogDbContext.cs:63](../CatalogService/Infrastructure/Data/CatalogDbContext.cs#L63) — shadow property bound to Postgres's system column. EF includes `WHERE xmin = N` on every UPDATE. Second writer's WHERE matches zero rows → `DbUpdateConcurrencyException` → handler returns 409. No schema column needed.
 
-**`HasData()` declarative seeding**: [CatalogService.Infrastructure/Data/CatalogDbContext.cs:73-109](../CatalogService/Infrastructure/Data/CatalogDbContext.cs) — seed data lives in the model config; `dotnet ef migrations add` generates the INSERT statements automatically; deterministic GUIDs and dates so the migration is reproducible.
+**`HasData()` declarative seeding**: [CatalogService/Infrastructure/Data/CatalogDbContext.cs:73-109](../CatalogService/Infrastructure/Data/CatalogDbContext.cs) — seed data lives in the model config; `dotnet ef migrations add` generates the INSERT statements automatically; deterministic GUIDs and dates so the migration is reproducible.
 
 **Migrations as a contract**: `__EFMigrationsHistory` table in the DB tracks applied migrations; `Migrate()` applies only the new ones. Compare to the ADO.NET + sprocs world where missed migrations are invisible until traffic finds them.
 
