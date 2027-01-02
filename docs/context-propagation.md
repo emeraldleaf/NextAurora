@@ -101,14 +101,15 @@ Browser / App Client
 
 **File:** `NextAurora.ServiceDefaults/Middleware/CorrelationIdMiddleware.cs`
 
-This runs on every incoming HTTP request before anything else. It:
+This runs on every incoming HTTP request, after authentication (it needs the user) and before authorization. It:
 
-1. Looks for `X-Correlation-Id` in the request headers. If not found, generates a new ID from the trace.
+1. Looks for `X-Correlation-Id` in the request headers. If it isn't there, or has characters that don't fit into a response header, generates a new ID from the trace.
 2. Reads the `sub` claim from the JWT bearer token (the authenticated user's ID).
 3. Reads `X-Session-Id` from the request headers.
 4. Stores all three in **Activity baggage** — think of this as a thread-local backpack that travels with the request.
 5. Opens a `logger.BeginScope()` so every log line within this request automatically includes all three fields.
-6. Echoes `X-Correlation-Id` back in the response header so the client can use it for support requests.
+6. Echoes `X-Correlation-Id` back in the response header so the client can use it for support requests. An error response has it too, unless the error comes before this middleware, for instance while the token is checked.
+7. Keeps the three fields in `HttpContext.Items` for `GlobalExceptionHandler`. That one runs after this scope has ended, and opens it again for the line that reports the error.
 
 ```csharp
 // Simplified view of what it does

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using NextAurora.ServiceDefaults.Middleware;
 
 namespace NextAurora.ServiceDefaults;
 
@@ -20,6 +21,12 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
         // correlation token clients legitimately need. See CLAUDE.md "Security
         // Requirements — Error Handling: Never expose internal state".
         var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
+
+        // UseExceptionHandler is the outermost middleware, so the exception has already left the scope that
+        // CorrelationIdMiddleware opened. Open it again, or the error is the one line without the IDs.
+        using var scope = httpContext.Items[CorrelationIdMiddleware.ScopeKey] is IReadOnlyDictionary<string, object?> ids
+            ? logger.BeginScope(ids)
+            : null;
 
         logger.LogError(exception, "Unhandled exception occurred. TraceId: {TraceId}", traceId);
 
